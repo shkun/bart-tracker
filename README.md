@@ -2,6 +2,8 @@
 
 A live map of BART trains around the Bay Area.
 
+Looking after this app? [ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together, the weekly timetable job, and what is set up on Google Cloud.
+
 ## Run it
 
 You need [Node.js](https://nodejs.org) 18 or later. There is nothing to install.
