@@ -64,24 +64,6 @@ test('a train already in the station is too late to board', () => {
   assert.equal(p.ways.length, 1); // still listed
 });
 
-test('a ride moves on by itself, and says to get off sooner when the timing slips', () => {
-  const { R, poll } = setup();
-  poll(0, [out(0), back(9)]);
-  const ride = JSON.parse(JSON.stringify(R.begin(home, 'EMBR', R.plan(home, 'EMBR', T0).best.change)));
-  assert.equal(R.follow(ride, T0).phase, 'board');
-  const riding = d => train(1, { 2: 4 + d, 3: 6 + d, 4: 8 + d });
-  poll(2.5, [riding(0), back(9)]);
-  let v = R.follow(ride, T0 + 2.5 * min);
-  assert.deepEqual([v.phase, v.target, v.note], ['ride', 'POWL', '']);
-  poll(3, [riding(1), back(7.5)]); // the train out runs late, the train home early
-  v = R.follow(ride, T0 + 3 * min);
-  assert.deepEqual([v.phase, v.target, v.note], ['ride', 'MONT', 'sooner']);
-  poll(5.5, [train(1, { 3: 7, 4: 9 }), back(7.5)]);
-  assert.equal(R.follow(ride, T0 + 5.5 * min).phase, 'wait');
-  poll(10, [train(-1, { 1: 11.5 })]);
-  assert.equal(R.follow(ride, T0 + 10 * min).phase, 'done');
-});
-
 test('home can be any line and direction with stations behind you', () => {
   const { R } = setup();
   assert.deepEqual(R.homes('EMBR'), [{ color: 'BLUE', end: 0 }, { color: 'BLUE', end: 1 }]);

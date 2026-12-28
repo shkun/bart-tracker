@@ -15,7 +15,7 @@
 
   let hidden = new Set(), trains = [], boards = null, liveAt = 0, tried = false;
   const pick = { train: null, station: null };
-  let tab = 'board', target = null, view; // the ride back section, and the station it says to get off at
+  let tab = 'board', view; // the station card's section, and the ride back one
   try { if (localStorage.getItem('tab') === 'ride') tab = 'ride'; } catch { /* no storage */ }
   let shown = [];
   try { hidden = new Set(JSON.parse(localStorage.getItem('hiddenLines')) || []); } catch { /* no storage */ }
@@ -65,7 +65,7 @@
       const p = M.beside(end ? M.place(t.color, t.stops[n - 2], l.a, 1) : M.place(t.color, l.a, l.b, l.f));
       return { ...p, id: t.id, color: t.color, metres: (t.length || (t.color === 'GREY' ? 2 : 8)) * CAR, t };
     });
-    M.drawTrains(shown, pick.train, pick.station, target);
+    M.drawTrains(shown, pick.train, pick.station);
   }
 
   // ---- panel
@@ -107,7 +107,8 @@
   lineButtons();
 
   // Each section folds away to one line of the same width, for a clear view of the map.
-  const FOLDS = { linesFolded: ['fold', 'the lines'], stopFolded: ['foldStop', 'the station'] };
+  // The lines start folded, the station open. After that, each opens the way it was left.
+  const FOLDS = { linesFolded: ['fold', 'the lines', true], stopFolded: ['foldStop', 'the station', false] };
   const isFolded = key => $('side').classList.contains(key);
   function fold(key, on) {
     const [id, what] = FOLDS[key];
@@ -115,18 +116,28 @@
     $(id).setAttribute('aria-expanded', !on);
     $(id).title = (on ? 'Show ' : 'Hide ') + what;
     $(id).setAttribute('aria-label', $(id).title);
-    try { localStorage.setItem(key, on ? '1' : ''); } catch { /* no storage */ }
   }
   for (const key in FOLDS) {
-    let on = false;
-    try { on = !!localStorage.getItem(key); } catch { /* no storage */ }
-    fold(key, on);
-    $(FOLDS[key][0]).onclick = () => { fold(key, !isFolded(key)); panel(); };
+    let saved = null;
+    try { saved = localStorage.getItem(key); } catch { /* no storage */ }
+    fold(key, saved ? saved === '1' : FOLDS[key][2]);
+    $(FOLDS[key][0]).onclick = () => {
+      fold(key, !isFolded(key)); panel();
+      try { localStorage.setItem(key, isFolded(key) ? '1' : '0'); } catch { /* no storage */ }
+    };
   }
 
   for (const id of Object.keys(S.stations).sort((a, b) => label(a).localeCompare(label(b), 'en', { numeric: true }))) $('station').append(el('option', label(id), { value: id }));
-  $('station').onchange = e => { pick.station = e.target.value || null; where(''); panel(); };
-  $('clear').onclick = () => { pick.station = null; where(''); panel(); $('station').focus(); };
+  // The station is remembered on this device, and the map moves to it.
+  try { const id = localStorage.getItem('station'); if (id in S.stations) pick.station = id; } catch { /* no storage */ }
+  function setStation(id) {
+    pick.station = id;
+    try { localStorage.setItem('station', id || ''); } catch { /* no storage */ }
+    panel();
+    if (id) M.goTo(id);
+  }
+  $('station').onchange = e => { where(''); setStation(e.target.value || null); };
+  $('clear').onclick = () => { where(''); setStation(null); $('station').focus(); };
 
   // ---- location: only used here in the page, to pick the nearest station
   function where(text) { $('where').textContent = text; $('where').hidden = !text; }
@@ -136,9 +147,8 @@
     navigator.geolocation.getCurrentPosition(p => {
       const { longitude, latitude, accuracy } = p.coords, n = M.nearest(longitude, latitude), miles = n.metres / 1609.34;
       if (miles > 60) return where('You seem to be far from BART. Choose a station from the list.');
-      pick.station = n.id;
       where(`${label(n.id)} looks nearest, ${miles < 0.1 ? 'right where you are' : 'about ' + miles.toFixed(1) + ' miles away'}. ${accuracy > 400 ? 'Your location is rough here, so check' : 'Change it'} if that's wrong.`);
-      panel();
+      setStation(n.id);
     }, e => where(e.code === 1 ? 'Location is turned off for this page. Choose your station from the list.' : "Couldn't find your location. Choose your station from the list."), { enableHighAccuracy: true, timeout: 12e3, maximumAge: 60e3 });
   };
   function setTab(next, focus) {
@@ -177,7 +187,7 @@
     trainCard(list, now);
     stationCard(now, live);
     $('side').classList.toggle('hasTrain', !!pick.train);
-    $('side').classList.toggle('hasStation', !!pick.station || view.active);
+    $('side').classList.toggle('hasStation', !!pick.station);
   }
   // The same bubble as in the legend: solid towards the start of the line, white in the middle towards the end.
   const bubble = (color, end) => el('i', null, { class: 'dot ' + (end ? 'open' : 'solid'), 'data-c': color });
@@ -213,21 +223,18 @@
     const id = pick.station;
     $('station').value = id || '';
     $('clear').hidden = !id;
-    const going = view.active;
-    $('stop').classList.toggle('going', going); // a ride takes over the card until it ends
-    if (going && isFolded('stopFolded')) fold('stopFolded', false); // its instructions have to stay in view
     $('stopName').textContent = id && isFolded('stopFolded') ? label(id) : 'Station';
-    $('hint').hidden = !!id || going;
-    $('tabs').hidden = !id || going;
-    $('ride').hidden = !going && !(id && tab === 'ride');
-    $('board').hidden = going || !id || tab === 'ride';
+    $('hint').hidden = !!id;
+    $('tabs').hidden = !id;
+    $('ride').hidden = !id || tab !== 'ride';
+    $('board').hidden = !id || tab === 'ride';
     for (const [b, on] of [['tabBoard', tab !== 'ride'], ['tabRide', tab === 'ride']]) { $(b).setAttribute('aria-selected', on); $(b).tabIndex = on ? 0 : -1; }
-    target = $('ride').hidden ? null : view.draw(id, now, live);
+    if (!$('ride').hidden) view.draw(id, now, live);
     if ($('board').hidden) return;
     const onBoard = live && boards[id] && boards[id].length;
     const all = onBoard ? boards[id].map(e => ({ ...e, minutes: e.leaving ? 0 : Math.max(0, Math.round(e.minutes - (now - liveAt) / 60e3)) })) : model.timetableBoard(id, now, 200);
-    // One destination, if asked for and if trains go there from here.
-    const one = towards && (all.some(e => e.dest === towards) || model.timetableBoard(id, now, 200).some(e => e.dest === towards)) ? towards : null;
+    // One destination, if asked for and if it has trains now. Otherwise all, and the choice is kept for when it has some.
+    const one = towards && all.some(e => e.dest === towards) ? towards : null;
     const endOf = e => { const at = model.pathIndex[e.color] || {}; return at[e.dest] > at[id] ? 1 : 0; };
     const list = one ? all.filter(e => e.dest === one) : all;
     const ol = el('ol'), seen = new Set();
@@ -247,9 +254,9 @@
     if (one) {
       const b = el('button', 'Show all', { class: 'solo', type: 'button', 'aria-pressed': 'true' });
       b.onclick = () => setTowards(null);
-      head.append(el('p', `${kind} to ${(list[0] && list[0].destName) || label(one)}`), b);
-      if (!list.length) ol.append(el('li', 'None listed right now'));
-    } else head.append(el('p', list.length ? kind : 'No departures in the next 90 minutes'));
+      head.append(el('p', `${kind} to ${list[0].destName || label(one)}`), b);
+    } else if (towards && list.length && model.timetableBoard(id, now, 200).some(e => e.dest === towards)) head.append(el('p', `No trains to ${label(towards)} listed right now, so these are all departures`));
+    else head.append(el('p', list.length ? kind : 'No departures in the next 90 minutes'));
     // Only redraw when something changed, so a button isn't replaced while it is being pressed.
     const next = el('div'); next.append(head, ol);
     if (next.innerHTML === drawn) return;
@@ -262,12 +269,12 @@
   // ---- map
   M.onClick((x, y) => {
     const t = nearest(x, y), s = !t && M.stationAt(x, y);
-    if (t || !s) pick.train = t ? t.id : null;
-    else { pick.station = s; pick.train = null; where(''); fold('stopFolded', false); }
+    pick.train = t ? t.id : null;
+    if (s) { where(''); fold('stopFolded', false); return setStation(s); }
     panel();
     // On a phone the card opens over the lower part of the map. Keep what was tapped in view.
     const top = $('side').getBoundingClientRect().top;
-    if ((t || s) && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
+    if (t && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
   });
   M.onHover((x, y) => !!(nearest(x, y) || M.stationAt(x, y)));
   const nearest = (x, y) => {
@@ -275,16 +282,13 @@
     for (const t of shown) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = t; } }
     return best;
   };
-  addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) pick.train = null; else pick.station = null; panel(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
-  view = window.RideView.create(S, model, { el, bubble, label, NAMES, clock, ENDS });
-  view.onChange((moved, from, to) => {
-    panel();
-    if (moved) $('stop').scrollTop = 0;
-    if (to) M.show(from, to);
-  });
+  view = window.RideView.create(S, model, { el, bubble, label, NAMES, ENDS });
+  view.onChange(panel);
   panel();
-  if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
+  if (pick.station) M.goTo(pick.station, { animate: false });
+  else if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
   requestAnimationFrame(frame);
   poll(); setInterval(() => { if (!document.hidden) poll(); }, POLL);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
