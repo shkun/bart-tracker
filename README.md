@@ -36,7 +36,7 @@ BART does not publish train GPS. It publishes how many minutes away each train i
 
 On the map a train is a small arrow in its line's color, solid in one direction and white-centered in the other (the legend says which), kept to the right of the line so that trains going opposite ways don't cover each other. Zoomed in, it is drawn at its real length, from the number of cars BART reports.
 
-The Oakland Airport connector has no live data, so it always follows the timetable. If BART's live data can't be reached, every train does, and the panel says so.
+The Oakland Airport connector has no live data, so it always follows the timetable. If BART's live data can't be reached, or BART stops updating it, every train does, and the panel says so. BART stops after the last train at night, so that train goes off the map within a few minutes.
 
 ## Ride back
 

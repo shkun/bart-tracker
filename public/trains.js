@@ -86,6 +86,13 @@
       return hit;
     }
 
+    // When BART wrote its answer, from "12/28/2026" and "02:02:17 AM PST". Null if it doesn't say.
+    function saidAt(json) {
+      const { date, time } = (json && json.root) || {};
+      const m = /^(\d+)\/(\d+)\/(\d+) (\d+):(\d+):(\d+) ([AP])M P([SD])T$/.exec(date + ' ' + time);
+      return m && Date.UTC(m[3], m[1] - 1, m[2], (m[4] % 12) + (m[7] === 'P' ? 12 : 0) + (m[8] === 'D' ? 7 : 8), m[5], m[6]);
+    }
+
     // One live board per station: [{color, dest, minutes, length, delay, platform}]
     function parseEtd(json) {
       const list = x => (x == null ? [] : [].concat(x));
@@ -245,7 +252,7 @@
       return out.sort((a, b) => a.minutes - b.minutes).slice(0, count);
     }
 
-    return { timetable, nextStart, parseEtd, fromBoards, merge, correct, locate, ahead, timetableBoard, lastDate, pathIndex, profile };
+    return { timetable, nextStart, saidAt, parseEtd, fromBoards, merge, correct, locate, ahead, timetableBoard, lastDate, pathIndex, profile };
   }
 
   const api = { create };
