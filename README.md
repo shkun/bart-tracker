@@ -20,7 +20,7 @@ It prints the address to open on the phone. If the computer asks whether Node ma
 
 ## Tests
 
-- `npm test` checks the train positions, Ride back and the feed. It needs nothing installed.
+- `npm test` checks the train positions, Ride back, the feed and the script that sets it up. It needs nothing installed.
 - `npm run test:timetable` checks the timetable update. It needs Python 3.9 or later.
 - `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
 

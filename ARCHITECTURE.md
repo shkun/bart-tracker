@@ -193,7 +193,7 @@ The job keeps the line shapes it already has. If BART changes a route's shape wi
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Train positions, Ride back and the feed |
+| `npm test` | Train positions, Ride back, the feed and its deploy script, with a stand-in for Google Cloud |
 | `npm run test:timetable` | The timetable update and its checks |
 | `npm run test:screen` | The page in real browsers, with recorded departures from `tools/screen/departures.json` |
 
