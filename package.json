@@ -1,0 +1,12 @@
+{
+  "name": "bart-tracker",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "phone": "node server.js --phone",
+    "test": "node --test tools/trains.test.js tools/rideback.test.js service/feed.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
