@@ -37,9 +37,10 @@ function answer(route, feed) {
 const status = page => page.locator('#statusText');
 const board = page => page.locator('#board');
 async function open(page) { await page.goto('/'); await expect(status(page)).toContainText('live from BART'); }
-async function reopen(page) { await page.reload(); await expect(status(page)).not.toHaveText('Connecting to BART'); }
+// Safari reports map pieces that a reload cuts off as errors, so let the map finish first.
+const finished = page => expect.poll(() => page.evaluate(() => !BartMap.map.isMoving() && BartMap.map.areTilesLoaded()), { timeout: 20e3 }).toBe(true);
+async function reopen(page) { await finished(page); await page.reload(); await expect(status(page)).not.toHaveText('Connecting to BART'); }
 const zoom = page => page.evaluate(() => BartMap.map.getZoom());
-const settled = page => expect.poll(() => page.evaluate(() => BartMap.map.isMoving())).toBe(false);
 
 test('shows live trains, with the line list folded until it is opened', async ({ page }) => {
   await open(page);
@@ -76,7 +77,7 @@ test('moves the map to the chosen station, and remembers the station', async ({ 
   await reopen(page);
   await expect(page.locator('#station')).toHaveValue('EMBR');
   await expect.poll(() => zoom(page)).toBeCloseTo(12, 1);
-  await settled(page);
+  await finished(page);
   // The station is in the part of the map that nothing covers.
   const covered = await page.evaluate(() => {
     const p = BartMap.map.project([-122.396742, 37.792874]);
