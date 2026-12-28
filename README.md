@@ -52,10 +52,10 @@ Browsers share location only with secure pages, so "Use my location" shows at ht
 
 ## The public version
 
-GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
+GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open or the health check runs, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
 
 - **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
-- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key and keeps it in Secret Manager. Put the address it prints in `public/config.js`. Run it again after changing `service/`, or with `--new-key` to replace the key.
+- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key, which it keeps in Secret Manager, and for the email address that gets alerts when the feed fails. Put the address it prints in `public/config.js`. Run it again after changing `service/`, with `--new-key` to replace the key, or with `--new-email` to change where alerts go.
 
 ## On a phone's Home Screen
 
