@@ -39,6 +39,15 @@ for (const [name, date, time] of [['Monday', MON, '08:10:00'], ['Monday', MON, '
   });
 }
 
+test("reads BART's own time on its answer", () => {
+  const model = create(S), said = (date, time) => model.saidAt({ root: { date, time } });
+  assert.strictEqual(said('12/28/2026', '02:02:17 AM PST'), Date.parse('2026-12-28T02:02:17-08:00'));
+  assert.strictEqual(said('12/28/2026', '12:05:00 AM PST'), Date.parse('2026-12-28T00:05:00-08:00'));
+  assert.strictEqual(said('07/04/2027', '12:30:00 PM PDT'), Date.parse('2027-07-04T12:30:00-07:00'));
+  assert.strictEqual(said('07/04/2027', '11:59:59 PM PDT'), Date.parse('2027-07-04T23:59:59-07:00'));
+  for (const root of [undefined, {}, { date: '', time: '' }]) assert.strictEqual(model.saidAt({ root }), null);
+});
+
 test('a train keeps its identity and finishes its last hop', () => {
   const model = create(S, at(MON, '08:00:00')); let trains = [], jumps = 0;
   const pos = new Map();

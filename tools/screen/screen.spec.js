@@ -16,8 +16,8 @@ const day = new Date(at(last(5), '10:00:00'));
 const cutOff = (error, site) => error.replace('http: /', 'http://').startsWith(`Fetch API cannot load ${site}/`) && error.endsWith('due to access control checks.');
 
 const test = base.extend({
-  // What the feed answers. A test can take a destination out, or turn the feed off.
-  feed: async ({}, use) => use({ off: false, without: null, asked: [] }),
+  // What the feed answers. A test can take a destination out, give another answer, or turn the feed off.
+  feed: async ({}, use) => use({ off: false, without: null, root: null, asked: [] }),
   page: async ({ page, feed, baseURL }, use) => {
     const errors = [], outside = [];
     page.on('pageerror', e => { if (!cutOff(String(e), baseURL)) errors.push(String(e)); });
@@ -33,6 +33,7 @@ const test = base.extend({
 function answer(route, feed) {
   feed.asked.push(route.request().url());
   if (feed.off) return route.fulfill({ status: 503, json: { error: 'off' }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  if (feed.root) return route.fulfill({ json: { ageMs: 0, root: feed.root }, headers: { 'Access-Control-Allow-Origin': '*' } });
   const station = RECORDED.root.station.map(s => ({ ...s, etd: s.etd.filter(e => e.abbreviation !== feed.without) }));
   return route.fulfill({ json: { ageMs: 0, root: { station } }, headers: { 'Access-Control-Allow-Origin': '*' } });
 }
@@ -59,6 +60,39 @@ test('uses the timetable when the feed is off', async ({ page, feed }) => {
   feed.off = true;
   await page.goto('/');
   await expect(status(page)).toHaveText(/^[1-9]\d* trains, from the timetable\. Live data is unavailable$/);
+});
+
+// BART's answer after its last train of the night, as recorded on December 28, 2026. It kept repeating it until morning.
+const lastTrain = date => ({
+  date: `${date.slice(4, 6)}/${date.slice(6)}/${date.slice(0, 4)}`,
+  time: new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(at(date, '02:02:17')),
+  station: [{ name: 'Milpitas', abbr: 'MLPT', etd: [{ destination: 'Berryessa', abbreviation: 'BERY', estimate: [{ minutes: 'Leaving', platform: '1', direction: 'South', length: '6', color: 'ORANGE', delay: '857', cancelflag: '0' }] }] }],
+});
+
+test('the last train goes off the map when BART only repeats it', async ({ page, feed }) => {
+  const night = last(5), time = t => new Date(at(night, t));
+  feed.root = lastTrain(night);
+  await page.clock.setFixedTime(time('02:02:40'));
+  await page.goto('/');
+  await page.selectOption('#station', 'MLPT');
+  await expect(status(page)).toHaveText('1 train, live from BART at 2:02 AM');
+  await expect(board(page).locator('p')).toHaveText('Live departures');
+  // Later answers are the same one again, so they don't make the train live again.
+  const asked = feed.asked.length;
+  await page.clock.setFixedTime(time('02:04:30'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => feed.asked.length).toBeGreaterThan(asked);
+  await page.clock.setFixedTime(time('02:06:30'));
+  await expect(status(page)).toHaveText(/^No trains are running\. The first leaves at \d+:\d\d AM$/);
+  await expect(board(page).locator('li')).toHaveCount(0);
+});
+
+test('the last train is not shown to someone who opens the map after it has gone', async ({ page, feed }) => {
+  const night = last(5);
+  feed.root = lastTrain(night);
+  await page.clock.setFixedTime(new Date(at(night, '02:30:00')));
+  await page.goto('/');
+  await expect(status(page)).toHaveText(/^No trains are running\. The first leaves at \d+:\d\d AM$/);
 });
 
 test('shows only one line, and remembers it', async ({ page }) => {

@@ -66,7 +66,11 @@ BART doesn't publish train GPS, only whole minutes until each train reaches each
 5. On each animation frame, `correct` adjusts a train's pace so that it reaches its next station when BART says. It jumps only when it is more than 4 minutes out.
 6. `locate` turns the time into a place between two stations, and `map.js` draws it.
 
-If the last good answer is over 3 minutes old, `timetable` places all trains from the timetable instead. The Oakland Airport connector always uses the timetable, because BART has no live data for it.
+If the last good answer is over 3 minutes old, `timetable` places all trains from the timetable instead.
+
+An answer can be old even when it has just arrived: after the last train, BART keeps repeating its last one. `app.js` therefore checks the time BART wrote on it (`saidAt` in `trains.js`). If that is over a minute old when the feed gets it, the answer counts from BART's time, and repeats of it are ignored. The last train then goes off the map 3 to 4 minutes after BART's last update. The check compares BART's time with the visitor's clock, so a device whose clock is more than about 2 minutes fast shows the timetable.
+
+The Oakland Airport connector always uses the timetable, because BART has no live data for it.
 
 ### Drawing
 
@@ -125,7 +129,7 @@ There is no Dockerfile. Google Cloud's buildpacks build the container, with the 
 
 `/health` shares the feed's one request to BART. It answers 200 when live departures are coming in, or when BART is closed. Otherwise it answers 503, and `state` says why: BART can't be reached, refuses the key, sends something that can't be read, or, when trains should be running, lists none or hasn't updated its times for 10 minutes.
 
-After the last train BART keeps repeating its last answer, with the old time on it. On December 28, 2026 it still listed a 2:02 AM train at 2:30 AM. `/etd` passes that on as it is, so late at night the map can show a last train that has already gone.
+After the last train BART keeps repeating its last answer, with the old time on it. On December 28, 2026 it still listed a 2:02 AM train at 2:30 AM. `/etd` passes that on as it is, and the map works out that it is old (see "From BART's answer to a moving train").
 
 BART doesn't say whether it is closed, so `trainsExpected` in `service/index.js` has the hours: from 5:30 AM on weekdays, 6:30 on Saturdays and 8:30 on Sundays and holidays, to midnight. That is an hour after the first trains, for slack. If BART changes its hours or the holidays with Sunday service, change it there. On a weekday with Sunday service that it doesn't know, you may get a false email in the early morning.
 
@@ -206,7 +210,7 @@ No test contacts BART. On GitHub the screen tests also run in Safari's engine.
 | What you see | Where to look |
 |---|---|
 | An email says "BART feed is failing" | Open the feed's address with `/health` in place of `/etd`. `state` gives the reason. Then do the same as for the next line. |
-| The panel says "Live data is unavailable" | Open the address in `public/config.js`. A 503 means BART isn't answering or refuses the key: read the feed's log. No answer at all means a problem with Cloud Run or its billing. If departures do show, look in the browser's console, where a refused origin appears. |
+| The panel says "Live data is unavailable" | Open the address in `public/config.js`. A 503 means BART isn't answering or refuses the key: read the feed's log. No answer at all means a problem with Cloud Run or its billing. If departures do show, look at `time` near the start: if it is minutes old, BART has stopped updating. Otherwise look in the browser's console, where a refused origin appears. |
 | An issue called "BART timetable update needs a look" | It gives the reason and links to the run. The live map is still on its old timetable. After fixing the cause, run the job by hand from the Actions tab. |
 | A merged change isn't on the site | Look at "Publish the map" in the Actions tab. Browsers may also keep old files for about 10 minutes. |
 | A change broke the live map | Revert it with a pull request. Merging that publishes the earlier version. |
