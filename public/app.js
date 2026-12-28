@@ -284,6 +284,13 @@
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
+  // ---- how it works
+  const help = $('help');
+  for (const id of ['helpOpen', 'helpLink']) $(id).onclick = () => { help.showModal(); $('helpText').scrollTop = 0; $('helpText').focus({ preventScroll: true }); };
+  $('helpClose').onclick = () => help.close();
+  help.onclick = e => { if (e.target === help) help.close(); }; // outside the text
+  help.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); }; // closes the guide, and leaves the station alone
+
   view = window.RideView.create(S, model, { el, bubble, label, NAMES, ENDS });
   view.onChange(panel);
   panel();

@@ -50,6 +50,10 @@ The `start-this-ride` branch keeps the version from December 27, 2026, which cou
 
 Browsers share location only with secure pages, so "Use my location" shows at http://localhost:5173 but not on a phone over Wi-Fi. Your location stays in the page.
 
+## How it works, for riders
+
+The "?" button opens a short guide for riders. Its text is in `public/index.html`, so change it there when the map changes. A screen test checks that the button names in it are still the ones on the map.
+
 ## The public version
 
 GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.

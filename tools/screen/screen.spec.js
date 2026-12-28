@@ -158,6 +158,47 @@ test('fits the screen', async ({ page }) => {
   expect(side.width * side.height).toBeLessThan((width * height * 2) / 3);
 });
 
+test('explains how it works, and goes back to where you were', async ({ page }) => {
+  await open(page);
+  const help = page.getByRole('dialog', { name: 'How it works' });
+  await page.click('#helpLink');
+  await expect(help).toBeVisible();
+  await help.getByRole('button', { name: 'Close' }).click();
+  await expect(help).toBeHidden();
+  await page.selectOption('#station', 'EMBR');
+  await page.click('#helpOpen');
+  await expect(help).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  await expect(page.locator('#station')).toHaveValue('EMBR'); // Escape closed only the guide
+  await page.click('#helpOpen');
+  await page.mouse.click(5, 5); // outside it
+  await expect(help).toBeHidden();
+});
+
+test('the guide fits the screen, and its close button stays in reach', async ({ page }) => {
+  await open(page);
+  await page.click('#helpOpen');
+  const wide = await page.evaluate(() => [...document.querySelectorAll('#help, #help *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length);
+  expect(wide).toBe(0);
+  await page.locator('#helpText section').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('#helpText section').last()).toBeInViewport();
+  await expect(page.locator('#helpClose')).toBeInViewport({ ratio: 1 });
+});
+
+test('the guide names buttons as they are on the map', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#station', 'EMBR');
+  await expect(board(page).locator('li').first()).toBeVisible();
+  const { named, missing } = await page.evaluate(() => {
+    const buttons = new Set([...document.querySelectorAll('#side button')].map(b => b.textContent.trim()));
+    const named = [...document.querySelectorAll('#help .ui')].map(b => b.textContent);
+    return { named: named.length, missing: named.filter(n => !buttons.has(n)) };
+  });
+  expect(named).toBeGreaterThan(0);
+  expect(missing).toEqual([]);
+});
+
 test('the public page reads the shared feed, never BART', async ({ page, feed }) => {
   const site = 'https://map.example/bart-tracker/';
   await page.route(site + '**', route => route.fulfill({ path: path.join(PUBLIC, new URL(route.request().url()).pathname.slice(14) || 'index.html') }));

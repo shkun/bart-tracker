@@ -76,6 +76,10 @@ Coordinates in `schedule.js` are metres from a point in the middle of the Bay. T
 
 BART's whole minutes make every arrival a window with an earliest and a latest time. `rideback.js` narrows the windows as new answers come in. A change is "safe" if it works even when the train out is as late, and the train home as early, as the windows allow. It needs 1 minute, or 2 where the directions aren't known to share a platform. The stations that share one are listed in `SHARED`; that list comes from Wikipedia and nycsubway.org, not from BART.
 
+### How it works, the riders' guide
+
+The "?" button opens a `<dialog>` whose text is written in `index.html`; `app.js` only opens and closes it. Update the text when what riders see changes, including the "Safe" and "Tight" rules, the 20 seconds between updates and what is saved on the device. Button names in `<b class="ui">` must match the real ones, and a screen test checks that. Nothing checks the rest.
+
 ### Saved in the browser
 
 `station`, `tab`, `hiddenLines`, `linesFolded`, `stopFolded`, `departuresTo`, `wayHome` and `wayHomes`. Location is used in the page to find the nearest station and is not sent or saved. The chosen station is saved.
@@ -194,7 +198,7 @@ The timetable job refuses these on purpose, because the map has to change too:
 
 1. Run `python3 tools/build_schedule.py google_transit.zip`. This starts afresh from BART's file and drops the timetable the map has now, so publish it when the new one starts.
 2. In `map.js`, update `ORDER`, the side-by-side order of lines that share track. `SHORT` has short station names, and `FIRST` the labels that win when space is short.
-3. In `app.js`, update `ENDS`, where each line's trains are headed.
+3. In `app.js`, update `ENDS`, where each line's trains are headed. The guide in `index.html` uses the Yellow line and its ends as its example.
 4. In `rideback.js`, add the station to `SHARED` if both directions use one platform.
 5. For a new line, also add its color and name: `COLORS` and `EDGES` in `map.js`, `NAMES` in `app.js`, `COLORS`, `CANON` and the list of lines in `build_schedule.py`, `COLORS` in `update_timetable.py`, and the colors in `style.css`.
 6. Run all the tests and look at the map before merging.

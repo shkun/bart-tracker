@@ -114,7 +114,40 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
 #zoom button+button{border-top:1px solid var(--rule)}
 #zoom button:focus-visible{outline-offset:-3px}
 #credit{position:fixed;right:0;bottom:0;margin:0;padding:3px calc(10px + var(--right)) calc(3px + var(--bottom)) 10px;font-size:13px;color:var(--soft);background:color-mix(in srgb,var(--surface) 88%,transparent);border-radius:8px 0 0 0}
+/* How it works */
+#helpLink{font-weight:500;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#zoom #helpOpen{font-size:20px;font-weight:600}
+#help{width:min(560px,100vw - 32px);max-width:none;max-height:min(760px,100dvh - 48px);padding:0;overflow:hidden;background:var(--surface);color:var(--ink);border:1px solid var(--hair);border-radius:20px;box-shadow:var(--shadow)}
+#help[open]{display:flex;flex-direction:column}
+#help::backdrop{background:#0b151766}
+#help>header{flex:none;display:flex;align-items:center;justify-content:space-between;padding:12px 12px 12px 24px;border-bottom:1px solid var(--rule)}
+#help h2{margin:0;font:700 30px/1 "Barlow Condensed",Barlow,sans-serif}
+#helpClose{width:44px;height:44px;font-size:24px;border-radius:12px;cursor:pointer}
+#helpClose:hover{background:var(--raised)}
+#helpText{overflow-y:auto;overscroll-behavior:contain;padding:20px 24px calc(28px + var(--bottom));outline:none}
+#help section+section{margin-top:28px}
+#help h3{margin:0 0 6px;font:600 19px/1.25 Barlow,sans-serif}
+#help p{margin:0;line-height:1.5}
+#help p+p,#help dl+p{margin-top:10px}
+#help b{font-weight:600}
+.figure{display:block;width:100%;margin:12px 0 14px;padding:12px;background:var(--raised);border:1px solid var(--rule);border-radius:14px}
+.figure text{fill:var(--soft);font:500 14px Barlow,sans-serif}
+.figure .name{fill:var(--ink);font-weight:600}
+.figure path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.track path{stroke:#b3a200;stroke-width:9}.track path+path{stroke:var(--YELLOW);stroke-width:7.6}.track path+path+path{stroke:var(--raised);stroke-width:3.6}
+.stops path{stroke:#22333a;stroke-width:11}.stops path+path{stroke:#fff;stroke-width:8.4}
+.arrow path{stroke:#fff;stroke-width:2.6}.arrow path+path{stroke:#11252a;stroke-width:1.2;fill:var(--YELLOW)}.arrow .center{stroke:none;fill:#fff}
+.figure .go{stroke:var(--ink);stroke-width:2}
+#help dl{margin:12px 0 0;display:grid;gap:10px}
+#help dl div{display:grid;grid-template-columns:92px 1fr;gap:10px}
+#help dt{font-weight:600}#help dd{margin:0;line-height:1.5}
+#help dt i{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%;vertical-align:1px}
+#help i.live{background:#1f9d57}#help i.timetable{background:#d98a00}
+#help .chip{display:inline-block}
 @media(max-width:700px){
+  #help{width:100%;height:calc(100dvh - 28px - var(--top));max-height:none;margin:auto 0 0;border-width:1px 0 0;border-radius:20px 20px 0 0}
+  #help>header{padding:8px 8px 8px 18px}
+  #helpText{padding:18px 18px calc(28px + var(--bottom))}
   #side{top:auto;left:0;right:0;bottom:0;width:auto;max-height:46%;padding:0 0 var(--bottom);gap:0;display:block;pointer-events:auto;background:var(--surface);border:1px solid var(--hair);border-radius:20px 20px 0 0;box-shadow:var(--shadow)}
   .card,.linesFolded #panel{background:none;border:0;border-radius:0;box-shadow:none;padding:14px 16px}
   #train,.hasStation #stop{min-height:0;overflow:visible}
