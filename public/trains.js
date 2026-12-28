@@ -12,7 +12,7 @@
     return { date: p.year + p.month + p.day, secs: p.hour * 3600 + p.minute * 60 + +p.second, noon: Date.UTC(p.year, p.month - 1, p.day, 12) };
   }
 
-  function create(S) {
+  function create(S, nowMs = Date.now()) {
     const pathIndex = {};
     for (const c in S.lines) pathIndex[c] = Object.fromEntries(S.lines[c].map((s, i) => [s, i]));
 
@@ -25,13 +25,16 @@
       });
       return { color, dir, stops: stops.map(s => pathIndex[color][s]), arr, dep };
     });
-    // The longest trip each way gives the running time between every pair of stations.
+    const lastDate = S.services.reduce((m, s) => (s.end > m ? s.end : m), '');
+    // The longest trip each way gives the running time between every pair of stations. The file can hold the
+    // next timetable too, so trips of the one in use today come first.
+    const today = pacific(nowMs).date, current = new Set();
+    for (const s of S.services) if (s.start <= today && (s.end >= today || s.end === lastDate)) for (const [p] of s.trips) current.add(p);
     const profile = {};
-    for (const p of patterns) {
+    for (const p of [...patterns.filter((_, i) => current.has(i)), ...patterns]) {
       const k = p.color + (p.stops[1] > p.stops[0] ? '+' : '-');
       if (!profile[k] || p.stops.length > profile[k].stops.length) profile[k] = p;
     }
-    const lastDate = S.services.reduce((m, s) => (s.end > m ? s.end : m), '');
 
     function servicesOn(date, noon) {
       const day = new Date(noon).getUTCDay();

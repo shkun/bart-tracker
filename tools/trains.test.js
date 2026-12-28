@@ -1,12 +1,10 @@
 // Makes fake live boards from the timetable, then checks that trains are found where they really are.
 const test = require('node:test');
 const assert = require('node:assert');
-global.window = {};
-require('../public/schedule.js');
-const S = window.SCHEDULE;
+const { S, lastDate, last, later, at } = require('./days.js');
 const { create } = require('../public/trains.js');
 
-const at = (s) => Date.parse(s + '-08:00');
+const [SUN, MON, TUE] = [0, 1, 2].map(last);
 function fakeEtd(model, now) {
   const station = Object.keys(S.stations).map(abbr => {
     const est = [];
@@ -20,9 +18,11 @@ function fakeEtd(model, now) {
   return { root: { station } };
 }
 
-for (const when of ['2026-12-28T08:10:00', '2026-12-28T17:33:20', '2026-12-27T11:05:00', '2026-12-29T00:20:00', '2027-02-10T09:00:00']) {
-  test('finds the trains at ' + when, () => {
-    const model = create(S), now = at(when);
+// The last one is after the timetable has ended.
+for (const [name, date, time] of [['Monday', MON, '08:10:00'], ['Monday', MON, '17:33:20'], ['Sunday', SUN, '11:05:00'], ['Tuesday', TUE, '00:20:00'], ['later Wednesday', later(last(3), 35), '09:00:00']]) {
+  const when = `${name} ${date} ${time}`;
+  test('finds the trains on ' + when, () => {
+    const now = at(date, time), model = create(S, now);
     const real = model.timetable(now).filter(t => t.color !== 'GREY');
     const got = model.fromBoards(model.parseEtd(fakeEtd(model, now)), now);
     const x = t => { const l = model.locate(t, now); return l.a + (l.b - l.a) * l.f; };
@@ -40,9 +40,9 @@ for (const when of ['2026-12-28T08:10:00', '2026-12-28T17:33:20', '2026-12-27T11
 }
 
 test('a train keeps its identity and finishes its last hop', () => {
-  const model = create(S); let trains = [], jumps = 0;
+  const model = create(S, at(MON, '08:00:00')); let trains = [], jumps = 0;
   const pos = new Map();
-  for (let now = at('2026-12-28T08:00:00'), end = now + 40 * 60e3; now < end; now += 20e3) {
+  for (let now = at(MON, '08:00:00'), end = now + 40 * 60e3; now < end; now += 20e3) {
     trains = model.merge(trains, model.fromBoards(model.parseEtd(fakeEtd(model, now)), now), now);
     for (const t of trains) { t.show = t.T; const l = model.locate(t, now), x = l.a + (l.b - l.a) * l.f; if (pos.has(t.id) && Math.abs(pos.get(t.id) - x) > 1.6) jumps++; pos.set(t.id, x); }
   }
@@ -51,9 +51,9 @@ test('a train keeps its identity and finishes its last hop', () => {
 });
 
 test('trains keep moving between stations, never backwards, and stay close to the timetable', () => {
-  const model = create(S); let trains = [], still = 0, back = 0, seen = 0;
+  const model = create(S, at(MON, '08:00:00')); let trains = [], still = 0, back = 0, seen = 0;
   const off = []; // distance from the real train, in stations
-  const last = new Map(), start = at('2026-12-28T08:00:00');
+  const last = new Map(), start = at(MON, '08:00:00');
   for (let now = start; now < start + 20 * 60e3; now += 1000) {
     // BART's whole minutes stay the same for a few updates in a row.
     if ((now - start) % 20e3 === 0) trains = model.merge(trains, model.fromBoards(model.parseEtd(fakeEtd(model, now)), now), now);
@@ -76,9 +76,18 @@ test('trains keep moving between stations, never backwards, and stay close to th
   assert.ok(off.at(-1) < 1, 'off by ' + off.at(-1) + ' stations');
 });
 
-test('holiday and expired timetables', () => {
-  const model = create(S);
-  assert.ok(model.timetable(at('2027-01-01T12:00:00')).length > 0);
-  assert.strictEqual(model.timetable(at('2026-12-28T03:20:00')).length, 0);
-  assert.ok(model.nextStart(at('2026-12-28T03:20:00')) > 0);
+test('every day has trains, holidays and the days after the timetable ends too', () => {
+  const start = S.services.reduce((m, s) => (s.start < m ? s.start : m), lastDate);
+  const model = create(S, at(start, '12:00:00'));
+  for (let d = start; d <= later(lastDate, 14); d = later(d, 1)) assert.ok(model.timetable(at(d, '12:00:00')).length > 0, d);
+  assert.strictEqual(model.timetable(at(MON, '03:20:00')).length, 0);
+  assert.ok(model.nextStart(at(MON, '03:20:00')) > 0);
+});
+
+test('running times come from the timetable in use that day', () => {
+  const trip = secs => ['BLUE', 'S', ['A', 'B'], [0, 0, secs, secs]];
+  const service = (start, end, p) => ({ days: '1111111', start, end, add: [], drop: [], trips: [[p, 36000]] });
+  const two = { lines: { BLUE: ['A', 'B'] }, patterns: [trip(100), trip(200)], services: [service('20270101', '20270110', 0), service('20270111', '20270808', 1)] };
+  const time = date => create(two, at(date, '12:00:00')).profile['BLUE+'].arr[1];
+  assert.deepStrictEqual(['20270110', '20270111', '20271001'].map(time), [100, 200, 200]);
 });

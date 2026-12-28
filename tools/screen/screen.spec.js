@@ -3,15 +3,12 @@ const { test: base, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-global.window = {};
-require('../../public/schedule.js');
-const { lastDate } = require('../../public/trains.js').create(window.SCHEDULE);
+const { last, at } = require('../days.js');
 const RECORDED = JSON.parse(fs.readFileSync(path.join(__dirname, 'departures.json'), 'utf8'));
 const PUBLIC = path.join(__dirname, '../../public');
 
 // 10 in the morning on a weekday that the saved timetable covers.
-const day = new Date(Date.parse(lastDate.replace(/(....)(..)(..)/, '$1-$2-$3') + 'T18:00:00Z') - 86400e3);
-while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setTime(day - 86400e3);
+const day = new Date(at(last(5), '10:00:00'));
 
 const test = base.extend({
   // What the feed answers. A test can take a destination out, or turn the feed off.

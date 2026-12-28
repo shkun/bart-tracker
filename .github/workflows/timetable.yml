@@ -1,0 +1,122 @@
+name: Check BART's timetable
+
+# Every Monday: gets BART's latest timetable, and if it is new, tests it, saves it and publishes the map.
+# If anything looks wrong, the map stays as it is and an issue says why.
+on:
+  schedule:
+    - cron: '23 9 * * 1'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions:
+  contents: write # save the timetable and the date of the check
+  actions: write # start "Publish the map"
+  issues: write # say when something is wrong
+
+concurrency:
+  group: timetable
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Get BART's timetable
+        id: get
+        run: |
+          echo "BART's timetable could not be downloaded." > "$RUNNER_TEMP/report.txt"
+          curl -fsSL --retry 4 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/gtfs.zip" \
+            https://www.bart.gov/dev/schedules/google_transit.zip 2>&1 | tee -a "$RUNNER_TEMP/report.txt"
+
+      - name: Compare it with ours
+        id: compare
+        run: |
+          python3 tools/update_timetable.py "$RUNNER_TEMP/gtfs.zip" 2>&1 | tee "$RUNNER_TEMP/report.txt"
+          git diff --quiet -- public/schedule.js || echo "new=true" >> "$GITHUB_OUTPUT"
+
+      # The same tests as on a pull request (tests.yml), with the new timetable in place.
+      - uses: actions/setup-node@v6
+        if: steps.compare.outputs.new
+        with:
+          node-version: 24
+          cache: npm
+      - name: Test the map with the new timetable
+        id: test
+        if: steps.compare.outputs.new
+        run: |
+          echo "BART has a new timetable, but the map's tests failed with it." > "$RUNNER_TEMP/report.txt"
+          npm ci
+          npm test
+          npm run test:timetable
+          npx playwright install --with-deps chromium webkit
+          npm run test:screen
+
+      # Also when the timetable was refused. The weekly commit keeps GitHub from turning this job off, which it does
+      # after 60 days without a change in a public repository.
+      - name: Save the timetable and the date
+        id: save
+        if: ${{ !cancelled() && steps.get.outcome == 'success' }}
+        env:
+          TESTED: ${{ steps.test.outcome == 'success' }}
+        run: |
+          [ "$TESTED" = true ] || git checkout -- public/schedule.js
+          TZ=America/Los_Angeles date +%F > timetable-last-checked.txt
+          git add timetable-last-checked.txt public/schedule.js
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          message="Checked BART's timetable"
+          [ "$TESTED" = true ] && message="Update the timetable from BART"
+          git commit -m "$message"
+          for try in 1 2 3; do
+            git push && exit 0
+            git pull --rebase
+          done
+          echo "The result of the check could not be saved." >> "$RUNNER_TEMP/report.txt"
+          exit 1
+
+      # Commits made here don't start other workflows, so start it by hand. Comparing with the live map, instead
+      # of publishing only after a change, also repairs a publish that failed the week before.
+      - name: Publish the map if it has another timetable
+        run: |
+          live="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/schedule.js"
+          if curl -fsSL --retry 3 "$live" | cmp - public/schedule.js; then
+            echo "The live map already has this timetable."
+            exit 0
+          fi
+          echo "The new timetable is saved, but publishing the map failed." > "$RUNNER_TEMP/report.txt"
+          since=$(date -u +%FT%TZ)
+          gh workflow run pages.yml --ref "$GITHUB_REF_NAME"
+          for try in $(seq 12); do
+            sleep 5
+            run=$(gh run list --workflow pages.yml --event workflow_dispatch --created ">=$since" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$run" ] && break
+          done
+          gh run watch "$run" --exit-status --interval 20 > /dev/null
+
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          title="BART timetable update needs a look"
+          {
+            tail -c 3000 "$RUNNER_TEMP/report.txt"
+            echo
+            echo "The live map keeps the timetable it had. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "$RUNNER_TEMP/issue.md"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/issue.md"
+          fi
