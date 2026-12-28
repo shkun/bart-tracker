@@ -7,6 +7,7 @@ const KEY = (process.env.BART_API_KEY || '').trim();
 const ETD = process.env.BART_ETD_URL || 'https://api.bart.gov/api/etd.aspx?cmd=etd&orig=ALL&json=y';
 const SITE = process.env.ALLOW_ORIGIN || '*'; // the only website whose pages may read the feed
 const EVERY = 20e3, TOO_OLD = 180e3; // after 3 minutes the map uses the timetable instead
+const STUCK = 600e3; // BART's own time on its answer is normally seconds old
 
 if (!KEY && require.main === module) { console.error('BART_API_KEY is not set'); process.exit(1); }
 
@@ -53,12 +54,14 @@ function trainsExpected(ms) {
   const from = holiday || p.weekday === 'Sun' ? 8.5 : p.weekday === 'Sat' ? 6.5 : 5.5;
   return +p.hour + p.minute / 60 >= from;
 }
-// For the alert: is the feed working? BART listing no trains is only a problem when trains should be running.
+// For the alert: is the feed working? After the last train BART keeps repeating its last answer, with the old time on it.
+// That, or listing no trains, is only a problem when trains should be running.
 async function health() {
-  const d = await departures();
-  if (d && hasTrains(d.root)) return { ok: true, state: 'Live departures are coming in' };
-  if (Date.now() - noTrainsAt < TOO_OLD && !trainsExpected(Date.now())) return { ok: true, state: 'BART is closed' };
-  return { ok: false, state: problem };
+  const d = await departures(), now = Date.now();
+  const stuck = d && now - Date.parse(d.root.date + ' ' + d.root.time) > STUCK;
+  if (d && hasTrains(d.root) && !stuck) return { ok: true, state: 'Live departures are coming in' };
+  if ((stuck || now - noTrainsAt < TOO_OLD) && !trainsExpected(now)) return { ok: true, state: 'BART is closed' };
+  return { ok: false, state: stuck ? 'BART has not updated its departures since ' + d.root.time : problem };
 }
 
 const server = http.createServer(async (req, res) => {

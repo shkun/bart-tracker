@@ -75,6 +75,20 @@ test('no trains is a problem only when BART should be running', async t => {
   }
 });
 
+test('departures that BART stopped updating are a problem only when BART should be running', async t => {
+  const station = [{ abbr: 'MLPT', etd: [{ estimate: [{ minutes: 'Leaving' }] }] }];
+  const stamp = ms => { // as BART writes it: 12/28/2026, 02:02:17 AM PST
+    const f = o => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...o }).format(ms);
+    return { date: f({ year: 'numeric', month: '2-digit', day: '2-digit' }), time: f({ hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }) };
+  };
+  for (const [minutes, stuck] of [[0, false], [5, false], [30, true]]) {
+    const { get } = await start(t, r => r.end(JSON.stringify({ root: { ...stamp(Date.now() - minutes * 60e3), station } })));
+    const r = await get('/health');
+    assert.equal(r.status, stuck && trainsExpected(Date.now()) ? 503 : 200);
+    assert.match((await r.json()).state, !stuck ? /coming in/ : trainsExpected(Date.now()) ? /has not updated/ : /closed/);
+  }
+});
+
 test('BART should be running from early morning to midnight, later on weekends and holidays', () => {
   for (const [date, from, offset] of [
     ['2026-12-28', '05:30'], ['2027-01-02', '06:30'], ['2027-01-03', '08:30'], // Monday, Saturday, Sunday

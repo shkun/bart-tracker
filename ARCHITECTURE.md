@@ -123,9 +123,11 @@ There is no Dockerfile. Google Cloud's buildpacks build the container, with the 
 
 ### The alert
 
-`/health` shares the feed's one request to BART. It answers 200 when live departures are coming in, or when BART lists no trains and is closed. Otherwise it answers 503, and `state` says why: BART can't be reached, refuses the key, sends something that can't be read, or lists no trains when some should be running.
+`/health` shares the feed's one request to BART. It answers 200 when live departures are coming in, or when BART is closed. Otherwise it answers 503, and `state` says why: BART can't be reached, refuses the key, sends something that can't be read, or, when trains should be running, lists none or hasn't updated its times for 10 minutes.
 
-BART's answer doesn't say whether it is closed, so `trainsExpected` in `service/index.js` has the hours: from 5:30 AM on weekdays, 6:30 on Saturdays and 8:30 on Sundays and holidays, to midnight. That is an hour after the first trains, for slack. If BART changes its hours or the holidays with Sunday service, change it there. On a weekday with Sunday service that it doesn't know, you may get a false email in the early morning.
+After the last train BART keeps repeating its last answer, with the old time on it. On December 28, 2026 it still listed a 2:02 AM train at 2:30 AM. `/etd` passes that on as it is, so late at night the map can show a last train that has already gone.
+
+BART doesn't say whether it is closed, so `trainsExpected` in `service/index.js` has the hours: from 5:30 AM on weekdays, 6:30 on Saturdays and 8:30 on Sundays and holidays, to midnight. That is an hour after the first trains, for slack. If BART changes its hours or the holidays with Sunday service, change it there. On a weekday with Sunday service that it doesn't know, you may get a false email in the early morning.
 
 An email goes out once two of the three places have failed for 15 minutes, which takes two rounds of checks. With Google's own delays, that is about 20 to 40 minutes after the feed fails.
 
