@@ -233,8 +233,8 @@
     if ($('board').hidden) return;
     const onBoard = live && boards[id] && boards[id].length;
     const all = onBoard ? boards[id].map(e => ({ ...e, minutes: e.leaving ? 0 : Math.max(0, Math.round(e.minutes - (now - liveAt) / 60e3)) })) : model.timetableBoard(id, now, 200);
-    // One destination, if asked for and if trains go there from here.
-    const one = towards && (all.some(e => e.dest === towards) || model.timetableBoard(id, now, 200).some(e => e.dest === towards)) ? towards : null;
+    // One destination, if asked for and if it has trains now. Otherwise all, and the choice is kept for when it has some.
+    const one = towards && all.some(e => e.dest === towards) ? towards : null;
     const endOf = e => { const at = model.pathIndex[e.color] || {}; return at[e.dest] > at[id] ? 1 : 0; };
     const list = one ? all.filter(e => e.dest === one) : all;
     const ol = el('ol'), seen = new Set();
@@ -254,9 +254,9 @@
     if (one) {
       const b = el('button', 'Show all', { class: 'solo', type: 'button', 'aria-pressed': 'true' });
       b.onclick = () => setTowards(null);
-      head.append(el('p', `${kind} to ${(list[0] && list[0].destName) || label(one)}`), b);
-      if (!list.length) ol.append(el('li', 'None listed right now'));
-    } else head.append(el('p', list.length ? kind : 'No departures in the next 90 minutes'));
+      head.append(el('p', `${kind} to ${list[0].destName || label(one)}`), b);
+    } else if (towards && list.length && model.timetableBoard(id, now, 200).some(e => e.dest === towards)) head.append(el('p', `No trains to ${label(towards)} listed right now, so these are all departures`));
+    else head.append(el('p', list.length ? kind : 'No departures in the next 90 minutes'));
     // Only redraw when something changed, so a button isn't replaced while it is being pressed.
     const next = el('div'); next.append(head, ol);
     if (next.innerHTML === drawn) return;

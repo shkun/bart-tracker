@@ -330,15 +330,17 @@
 
   const SHORT = { SFIA: 'SFO Airport', OAKL: 'OAK Airport', BERY: 'Berryessa', '12TH': '12th St', '19TH': '19th St', '16TH': '16th St Mission', '24TH': '24th St Mission', CIVC: 'Civic Center', PHIL: 'Pleasant Hill', NCON: 'North Concord', PITT: 'Pittsburg/Bay Point', DUBL: 'Dublin/Pleasanton', WDUB: 'West Dublin', WARM: 'Warm Springs', MONT: 'Montgomery', POWL: 'Powell', SSAN: 'South SF', DBRK: 'Downtown Berkeley', DELN: 'El Cerrito del Norte' };
 
+  const STATION_ZOOM = 11; // how close the map gets to a chosen station: 1 more is twice as close
+
   window.BartMap = {
     SHORT, map, begin, fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,
     setHidden: s => { hidden = s; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
     onHover: fn => map.on('mousemove', e => { map.getCanvas().style.cursor = fn(e.point.x, e.point.y) ? 'pointer' : ''; }),
-    // Bring a station into the clear part of the map, close enough to see the streets around it.
+    // Bring a station into the clear part of the map, with the stops around it.
     goTo(id, options) {
       const [x, y] = stationLL[id], d = 1e-5;
-      map.fitBounds([[x - d, y - d], [x + d, y + d]], { padding: room(), maxZoom: Math.max(13, map.getZoom()), duration: 1200, ...options });
+      map.fitBounds([[x - d, y - d], [x + d, y + d]], { padding: room(), maxZoom: Math.max(STATION_ZOOM, map.getZoom()), duration: 1200, ...options });
     },
     // The station nearest to a place, with the distance in metres.
     nearest(lng, lat) {
