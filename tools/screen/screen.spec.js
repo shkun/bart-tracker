@@ -10,12 +10,18 @@ const PUBLIC = path.join(__dirname, '../../public');
 // 10 in the morning on a weekday that the saved timetable covers.
 const day = new Date(at(last(5), '10:00:00'));
 
+// Safari's engine words a request that a reload cut off as if the site had refused it, and the map can start one at
+// any moment. A site can't refuse its own page this way, so for our own files this isn't an error. A file that is
+// really missing is caught by its answer instead.
+const cutOff = (error, site) => error.replace('http: /', 'http://').startsWith(`Fetch API cannot load ${site}/`) && error.endsWith('due to access control checks.');
+
 const test = base.extend({
   // What the feed answers. A test can take a destination out, or turn the feed off.
   feed: async ({}, use) => use({ off: false, without: null, asked: [] }),
   page: async ({ page, feed, baseURL }, use) => {
     const errors = [], outside = [];
-    page.on('pageerror', e => errors.push(String(e)));
+    page.on('pageerror', e => { if (!cutOff(String(e), baseURL)) errors.push(String(e)); });
+    page.on('response', r => { if (r.status() >= 400 && r.url().startsWith(baseURL) && !r.url().endsWith('/api/etd')) errors.push(r.status() + ' ' + r.url()); });
     await page.clock.setFixedTime(day);
     await page.route(url => url.origin !== baseURL && /^http/.test(url.protocol), route => { outside.push(route.request().url()); return route.abort(); });
     await page.route('**/api/etd', route => answer(route, feed));
@@ -34,7 +40,7 @@ function answer(route, feed) {
 const status = page => page.locator('#statusText');
 const board = page => page.locator('#board');
 async function open(page) { await page.goto('/'); await expect(status(page)).toContainText('live from BART'); }
-// Safari reports map pieces that a reload cuts off as errors, so let the map finish first.
+// Wait until the map has moved and loaded.
 const finished = page => expect.poll(() => page.evaluate(() => !BartMap.map.isMoving() && BartMap.map.areTilesLoaded()), { timeout: 20e3 }).toBe(true);
 async function reopen(page) { await finished(page); await page.reload(); await expect(status(page)).not.toHaveText('Connecting to BART'); }
 const zoom = page => page.evaluate(() => BartMap.map.getZoom());
