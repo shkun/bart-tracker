@@ -47,6 +47,10 @@ GitHub Pages serves everything in `public/`. Visitors' browsers never contact BA
 - **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
 - **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key and keeps it in Secret Manager. Put the address it prints in `public/config.js`. Run it again after changing `service/`, or with `--new-key` to replace the key.
 
+## On a phone's Home Screen
+
+In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen". It opens full screen, with its own icon (`public/icons/`).
+
 ## Files
 
 - `server.js`: serves the page and passes on BART's departures, asking BART at most every 15 seconds

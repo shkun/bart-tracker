@@ -9,6 +9,8 @@
 [data-c=GREEN]{--c:var(--GREEN);--deep:#23731a}[data-c=BLUE]{--c:var(--BLUE);--deep:#02517a;--on:#fff}[data-c=GREY]{--c:var(--GREY);--deep:#56646c}
 :root{color-scheme:light dark;--bg:light-dark(#e7eae3,#131f21);--surface:light-dark(#f3f5f2,#0f1b1e);--raised:light-dark(#fff,#16262a);--ink:light-dark(#11252a,#e6eeec);--soft:light-dark(#40545a,#a9bab8);--rule:light-dark(#d3dad6,#26393d);--hair:light-dark(#11252a1c,#d6ece81c);--shadow:0 2px 4px #11252a18,0 6px 18px #11252a2e;
 --YELLOW:#fee702;--ORANGE:#f89c0e;--GREEN:#4dbd38;--RED:#ed1c24;--BLUE:#039adc;--GREY:#b0bec6}
+/* Room for a phone's notch, rounded corners and home bar. */
+:root{--top:env(safe-area-inset-top,0px);--right:env(safe-area-inset-right,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,"Helvetica Neue",Arial,sans-serif}
@@ -19,7 +21,7 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--
 #map :focus-visible{outline-offset:-3px}
 button,select{touch-action:manipulation;font:inherit;color:inherit;background:none;border:0;padding:0}
 a{color:inherit}
-#side{position:fixed;z-index:2;top:0;left:0;width:404px;max-height:100%;padding:12px 24px 24px 12px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
+#side{position:fixed;z-index:2;top:0;left:var(--left);width:404px;max-height:100%;padding:calc(12px + var(--top)) 24px calc(24px + var(--bottom)) 12px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
 .card{pointer-events:auto;flex:none;background:var(--surface);border:1px solid var(--hair);border-radius:20px;padding:16px;box-shadow:var(--shadow)}
 /* The departures scroll inside their own card when space runs short. */
 #train,#stop{flex:0 1 auto;overflow-y:auto;scrollbar-width:thin}
@@ -120,14 +122,14 @@ p .chip{margin-right:8px}
 .card li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;border-top:1px solid var(--rule)}
 .card li span:last-child{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
 .card li small{color:var(--soft);font-size:14px}
-#zoom{position:fixed;z-index:1;right:12px;top:12px;display:grid;background:var(--surface);border:1px solid var(--hair);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+#zoom{position:fixed;z-index:1;right:calc(12px + var(--right));top:calc(12px + var(--top));display:grid;background:var(--surface);border:1px solid var(--hair);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
 #zoom button{width:44px;height:44px;font-size:22px;display:grid;place-items:center;cursor:pointer}
 #zoom button:hover{background:var(--raised)}
 #zoom button+button{border-top:1px solid var(--rule)}
 #zoom button:focus-visible{outline-offset:-3px}
-#credit{position:fixed;right:0;bottom:0;margin:0;padding:3px 10px;font-size:13px;color:var(--soft);background:color-mix(in srgb,var(--surface) 88%,transparent);border-radius:8px 0 0 0}
+#credit{position:fixed;right:0;bottom:0;margin:0;padding:3px calc(10px + var(--right)) calc(3px + var(--bottom)) 10px;font-size:13px;color:var(--soft);background:color-mix(in srgb,var(--surface) 88%,transparent);border-radius:8px 0 0 0}
 @media(max-width:700px){
-  #side{top:auto;right:0;bottom:0;width:auto;max-height:46%;padding:0;gap:0;display:block;pointer-events:auto;background:var(--surface);border:1px solid var(--hair);border-radius:20px 20px 0 0;box-shadow:var(--shadow)}
+  #side{top:auto;left:0;right:0;bottom:0;width:auto;max-height:46%;padding:0 0 var(--bottom);gap:0;display:block;pointer-events:auto;background:var(--surface);border:1px solid var(--hair);border-radius:20px 20px 0 0;box-shadow:var(--shadow)}
   .card,.linesFolded #panel{background:none;border:0;border-radius:0;box-shadow:none;padding:14px 16px}
   #train,.hasStation #stop{min-height:0;overflow:visible}
   #train,#stop{margin:14px 16px 0;padding:12px 14px;background:var(--raised);border:1px solid var(--rule);border-radius:14px}
@@ -136,15 +138,15 @@ p .chip{margin-right:8px}
   .fold svg{transform:rotate(180deg)}.linesFolded #fold svg,.stopFolded #foldStop svg{transform:none}
   .stopFolded #stop{padding:0 14px}
   .solo{min-height:36px;border-radius:18px;padding:0 12px}
-  .linesFolded #panel{padding:4px 30px env(safe-area-inset-bottom)}
+  .linesFolded #panel{padding:4px 30px 0}
   /* One thing at a time: a train takes the place of the station. */
   .hasTrain #stop{display:none}
-  #credit{top:0;bottom:auto;left:0;right:64px;border-radius:0 0 8px 0;line-height:1.25}
+  #credit{top:0;bottom:auto;left:0;right:calc(64px + var(--right));padding:calc(3px + var(--top)) 10px 3px;border-radius:0 0 8px 0;line-height:1.25}
 }
 /* A phone on its side. */
 @media(max-height:500px) and (min-width:701px){
   .hasTrain #stop{display:none}
   #train,#stop,.hasStation #stop{flex:none;min-height:0;overflow:visible}
-  #credit{left:392px;text-align:right;font-size:12px;line-height:1.25}
+  #credit{left:calc(392px + var(--left));text-align:right;font-size:12px;line-height:1.25}
   .linesFolded.stopFolded~#credit{left:auto}
 }

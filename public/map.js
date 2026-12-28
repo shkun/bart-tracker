@@ -109,7 +109,14 @@
   // Keep the whole system clear of the panel and the credit line.
   const FULL = [[-122.53, 37.35], [-121.74, 38.045]];
   const side = document.getElementById('side'), folded = () => side.classList.contains('linesFolded') && side.classList.contains('stopFolded');
-  const room = () => folded() ? { left: 60, right: 72, top: innerWidth > 700 ? 60 : 72, bottom: innerWidth > 700 ? 44 : 96 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
+  const inset = edge => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--' + edge)) || 0;
+  const room = () => {
+    const r = clear();
+    for (const edge of ['top', 'left', 'right']) r[edge] += inset(edge);
+    if (innerWidth > 700 || folded()) r.bottom += inset('bottom'); // otherwise the panel's height has it
+    return r;
+  };
+  const clear = () => folded() ? { left: 60, right: 72, top: innerWidth > 700 ? 60 : 72, bottom: innerWidth > 700 ? 44 : 96 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
   maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
   const map = new maplibregl.Map({
     container: 'map', style: style(), bounds: FULL, fitBoundsOptions: { padding: room() }, minZoom: 7, maxZoom: 17,
