@@ -54,7 +54,9 @@ Browsers share location only with secure pages, so "Use my location" shows at ht
 
 Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. It shows when to leave for the next direct train you can catch. Press "Remind me" and a message tells you when to go. If that train runs late, so does the message. If it's canceled or you can't catch it any more, the reminder moves to the next one. You can also choose a later train, and the reminder then stays with it.
 
-The page has to stay open, and on a phone it has to stay on the screen. Where the browser allows notifications, the message also shows as one of those. Browsers allow them only on secure pages, so not on a phone over Wi-Fi. "See an example" shows the message right away.
+If you haven't left once that train is out of reach, one more message gives you the next one, and that is the last. The reminder goes away when its train has left the station.
+
+If you allow notifications, the messages arrive even with the map closed. Browsers allow this only on secure pages, so it works at http://localhost:5173 but not on a phone over Wi-Fi, and an iPhone needs the public map on its Home Screen. Run locally, reminders wait inside `server.js`, so leave that running, and the browser too. Without notifications, keep the page open and on the screen. "See an example" shows the message right away.
 
 ## How it works, for riders
 
@@ -62,7 +64,7 @@ The "?" button opens a short guide for riders. Its text is in `public/index.html
 
 ## The public version
 
-GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open or the health check runs, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
+GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, a reminder is waiting or the health check runs, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
 
 - **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
 - **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key, which it keeps in Secret Manager, and for the email address that gets alerts when the feed fails. Put the address it prints in `public/config.js`. Run it again after changing `service/`, with `--new-key` to replace the key, or with `--new-email` to change where alerts go.
@@ -79,6 +81,8 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 - `public/rideview.js`: shows that
 - `public/leave.js`: works out when to leave for a train
 - `public/leaveview.js`: shows that, and the reminder
+- `public/pushes.js`: asks the feed to send the messages when the map is closed
+- `public/sw.js`: shows them
 - `public/map.js`: draws the map, lines, stations and trains
 - `public/app.js`: fetches data and runs the panel
 - `public/config.js`: the address of the public feed

@@ -300,7 +300,7 @@
   help.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); }; // closes the guide, and leaves the station alone
 
   view = window.RideView.create(S, R, { el, bubble, label, NAMES, ENDS });
-  leave = window.LeaveView.create(S, model, R, { el, bubble, label, clock });
+  leave = window.LeaveView.create(S, model, R, { el, bubble, label, clock, base: FEED.replace(/etd$/, '') });
   view.onChange(panel); leave.onChange(panel);
   panel();
   if (pick.station) M.goTo(pick.station, { animate: false });

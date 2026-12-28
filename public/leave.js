@@ -50,7 +50,7 @@
       const t = same.find(x => x.id === r.id) || same.filter(x => near(x) < SAME).sort((a, b) => near(a) - near(b))[0];
       const at = t && R.arrival(t, r.station);
       if (at) return { ...r, id: t.id, lo: at.lo, hi: at.hi, mid: at.mid, leave: leaveAt(at.lo, r.walk), missing: null };
-      if (nowMs > r.lo - 60e3) return t ? null : r; // it has been there, or it was about to be and may just have gone
+      if (nowMs > r.lo - 60e3) return t || nowMs > r.hi ? null : r; // it has left, or it was about to arrive and may just have left
       const missing = r.missing ?? nowMs;
       return { ...r, missing, gone: nowMs - missing >= GONE };
     }
@@ -64,17 +64,28 @@
     }
     const over = (r, nowMs) => nowMs > r.hi + 60e3;
 
-    // What to tell the rider now, if anything, each once: 'leave', 'late' if it is too late for that (the page was closed,
-    // or the train sped up), and 'gone' if BART stops listing the train.
+    // What to tell the rider now, if anything. First 'leave', or 'late' if it is too late for that (the page was closed, or
+    // the train sped up), or 'gone' if BART stops listing the train. After 'leave' there is one more at most: 'again' once
+    // someone who hasn't left can't catch the train any more, or 'gone'.
+    const againAt = r => Math.max(r.hi - r.walk * 60e3, r.toldAt + 60e3);
+    const tell = (r, what, nowMs) => ({ ...r, told: what, toldAt: nowMs });
     function news(r, nowMs, live) {
-      if (r.gone) return r.told === 'gone' ? null : 'gone';
-      if (r.told || nowMs < r.leave) return null;
+      if (r.told === 'leave') return r.gone ? 'gone' : nowMs >= againAt(r) ? 'again' : null;
+      if (r.told) return null;
+      if (r.gone) return 'gone';
+      if (nowMs < r.leave) return null;
       return !tooLate(r.hi, r.walk, nowMs) ? 'leave' : live ? 'late' : null; // without live times there may be a newer one
     }
 
-    // names: { station, train }. live: whether BART's times are recent.
-    function message(r, what, nowMs, live, names) {
-      if (what === 'gone') return { title: `Check your train to ${names.train}`, body: `BART no longer lists the one you chose at ${names.station}. It may be canceled.` };
+    // The train after this one that there is still time for.
+    const after = (r, nowMs) => trains(r.station, r.to, r.walk, nowMs).find(o => o.can === 'wait' && o.train.id !== r.id && o.at.mid > r.mid) || null;
+    const clock = ms => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+
+    // names: { station, train }. live: whether BART's times are recent. other: from `after`. Null if there is nothing to say.
+    function message(r, what, nowMs, live, names, other) {
+      const next = other ? `The next train gets to ${names.station} at about ${clock(other.at.mid)}. Leave at ${clock(other.leave)}.` : '';
+      if (what === 'again') return other && live ? { title: "Haven't left yet?", body: next } : null;
+      if (what === 'gone') return { title: `Check your train to ${names.train}`, body: `BART no longer lists your train at ${names.station}. It may be canceled. ${next}`.trim() };
       if (what === 'late') return { title: `Too late for your ${names.train} train`, body: `It gets to ${names.station} before you can walk there. Open the map to choose another.` };
       const m = Math.max(1, Math.round((r.mid - nowMs) / 60e3));
       return {
@@ -82,7 +93,7 @@
         body: `Your ${names.train} train gets there in about ${m} min. Your walk is ${r.walk} min.` + (live ? '' : " BART's live times are unavailable, so this is from its last ones."),
       };
     }
-    return { reach, trains, remind, walking, follow, advance, over, news, message };
+    return { reach, trains, remind, walking, follow, advance, over, news, tell, againAt, after, message };
   }
 
   const api = { create };

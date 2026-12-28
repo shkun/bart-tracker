@@ -113,8 +113,10 @@
     <section>
       <h3>Know when to leave</h3>
       <p>Choose your station and open <b class="ui">Time to leave</b>. Choose where you're going and how long your walk to the station is, then press <b class="ui">Remind me</b>. When it's time to leave for the next train you can catch, a message says so.</p>
-      <p>If that train runs late, you're told later. If it's canceled, or you can't catch it any more, the reminder moves to the next one. You can also choose a later train yourself, and the reminder then stays with that one. It leaves you 1 to 2 minutes to spare. If live times stop coming in, the reminder uses the last ones and says so.</p>
-      <p>Keep the map open while you wait. On a phone, keep it on the screen, because the reminder can't reach you when the map is closed.</p>
+      <p>If that train runs late, you're told later. If it's canceled, or you can't catch it any more, the reminder moves to the next one. You can also choose a later train yourself, and the reminder then stays with that one. It leaves you 1 to 2 minutes to spare.</p>
+      <p>If you haven't left a minute or two later, one more message gives you the next train. There is never a third. Press <b>I've left</b> on the map to skip it. If live times stop coming in, the reminder uses the last ones and says so.</p>
+      <p>Allow notifications when your browser asks, and you can close the map while you wait. On an iPhone, <a href="#keepIt">add the map to your Home Screen</a> first and open it from there. The reminder says if it can only reach you while the map is open.</p>
+      <p>The reminder goes away when its train has left the station.</p>
     </section>
     <section>
       <h3>Show only your line</h3>
@@ -133,9 +135,10 @@
     <section>
       <h3>Your location and choices</h3>
       <p>Your location is used only on your device, to find the nearest station. Your station, line home, walking time, reminder and other choices are saved on your device too. There is no sign-in and no visitor tracking.</p>
+      <p>For a reminder that reaches you with the map closed, the map's own server holds that trip, your walking time and an anonymous address that your browser makes for messages. They are deleted after the last message, when the train has left or when you cancel.</p>
     </section>
     <section>
-      <h3>Keep it on your phone</h3>
+      <h3 id="keepIt">Keep it on your phone</h3>
       <p>On an iPhone, open the map in Safari, tap Share, then Add to Home Screen. On Android, open it in Chrome, tap the menu, then Add to Home screen.</p>
     </section>
   </div>
@@ -149,6 +152,7 @@
 <script src="rideback.js"></script>
 <script src="rideview.js"></script>
 <script src="leave.js"></script>
+<script src="pushes.js"></script>
 <script src="leaveview.js"></script>
 <script src="map.js"></script>
 <script src="config.js"></script>

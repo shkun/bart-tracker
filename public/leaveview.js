@@ -1,9 +1,9 @@
 // The "Time to leave" section of the station card, the reminder that is waiting, and the message when it is time.
-// This version runs in the page, so it can only tell you while the page is open.
+// The page tells you while it is open, and the feed does when it is closed (pushes.js), where the browser can.
 (function () {
-  // tools: el, bubble, label, clock (from app.js)
+  // tools: el, bubble, label, clock, base (from app.js)
   function create(S, model, R, tools) {
-    const { el, bubble, label, clock } = tools;
+    const { el, bubble, label, clock, base } = tools;
     const $ = id => document.getElementById(id);
     const L = window.Leave.create(S, model, R);
     const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -22,14 +22,18 @@
     const trainName = t => t.destName || label(t.dest);
     const setReminder = r => { reminder = r; const { id, ...rest } = r || {}; write('reminder', r && rest); };
 
+    const pushes = window.Pushes.create(base, () => onChange());
+    // The rider set, changed or ended the reminder, so the feed has to know too.
+    const change = r => { setReminder(r); pushes.set(r); if (!r) $('notice').hidden = true; };
+
     // ---- choices
     for (const m of [...Array(30).keys()].map(i => i + 1).concat(35, 40, 45, 50, 55, 60)) $('walk').append(el('option', m + ' min', { value: m }));
-    const keep = () => { write('leave', { to: going, walk: walks }); onChange(); };
-    $('leaveTo').onchange = e => { going[station] = e.target.value; keep(); };
+    const saveTrip = () => { write('leave', { to: going, walk: walks }); onChange(); };
+    $('leaveTo').onchange = e => { going[station] = e.target.value; saveTrip(); };
     $('walk').onchange = e => {
       walks[station] = +e.target.value;
-      if (reminder && !reminder.told && reminder.station === station) setReminder(L.advance(L.walking(reminder, walk()), Date.now()));
-      keep();
+      if (reminder && !reminder.told && reminder.station === station) change(L.advance(L.walking(reminder, walk()), Date.now()));
+      saveTrip();
     };
     function fill() {
       const select = $('leaveTo');
@@ -46,7 +50,9 @@
       setReminder(L.remind(option, station, going[station], walk(), next));
       onChange();
       // Browsers only ask when a button was pressed. Not every browser can, and the answer may be no.
-      try { if (Notification.permission === 'default') { await Notification.requestPermission(); onChange(); } } catch { /* the message still shows on the page */ }
+      try { if (Notification.permission === 'default') await Notification.requestPermission(); } catch { /* the message still shows on the page */ }
+      if (reminder) pushes.set(reminder);
+      onChange();
     }
     const isMine = o => reminder && reminder.station === station && reminder.id === o.train.id;
     // The one most people want, with the only big button.
@@ -65,7 +71,7 @@
       li.append(what);
       if (o.can === 'wait' || isMine(o)) {
         const mine = isMine(o), b = el('button', mine ? 'Reminder set' : 'Remind me', { class: 'solo', type: 'button', 'data-train': t.id, 'aria-pressed': mine, 'aria-label': `${mine ? 'Cancel the reminder' : 'Remind me'} for the ${trainName(t)} train ${inMin(o.at.mid)}` });
-        b.onclick = () => { if (mine) { setReminder(null); onChange(); } else choose(o); };
+        b.onclick = () => { if (mine) { change(null); onChange(); } else choose(o); };
         li.append(b);
       }
       return li;
@@ -103,19 +109,26 @@
       return p;
     }
     function tell(what, now, live) {
-      const m = L.message(reminder, what, now, live, { station: label(reminder.station), train: trainName(reminder) });
+      const m = L.message(reminder, what, now, live, { station: label(reminder.station), train: trainName(reminder) }, L.after(reminder, now));
+      if (!m) return;
       notice(m);
-      // Also through the computer's own notifications, for when another tab or app is in front.
-      try { if (Notification.permission === 'granted') { const n = new Notification(m.title, { body: m.body, icon: 'icons/icon-192.png', tag: 'leave' }); n.onclick = () => { window.focus(); n.close(); }; } } catch { /* phones allow this only from a service worker */ }
+      // Also through the computer's own notifications, for when another tab or app is in front. The feed's message does that too.
+      if (!pushes.on()) try { if (Notification.permission === 'granted') { const n = new Notification(m.title, { body: m.body, icon: 'icons/icon-192.png', tag: 'leave' }); n.onclick = () => { window.focus(); n.close(); }; } } catch { /* phones allow this only from a service worker */ }
     }
-    const allowed = () => { try { return Notification.permission === 'granted'; } catch { return false; } };
+    const permission = () => { try { return Notification.permission; } catch { return null; } };
+    function keep() {
+      if (pushes.on()) return "You'll get a notification, even with the map closed.";
+      if (navigator.standalone === false) return 'Keep this page open and on the screen. To be told with the map closed, first add it to your Home Screen.';
+      return permission() === 'granted' ? 'Keep this page open. On a phone, keep it on the screen.' : (permission() === 'denied' ? 'Notifications are turned off for the map. ' : '') + 'Keep this page open and on the screen.';
+    }
 
     // ---- the reminder that is waiting, shown whichever station or section is open
-    const headline = () => (reminder.gone ? 'Your train is no longer listed' : reminder.told === 'late' ? 'Too late for this train' : reminder.told ? 'Leave now' : `Leave ${inMin(reminder.leave)}`);
+    const headline = () => (reminder.gone ? 'Your train is no longer listed' : reminder.told === 'late' ? 'Too late for this train' : reminder.told === 'leave' ? 'Leave now' : reminder.told ? `Your train comes ${inMin(reminder.mid)}` : `Leave ${inMin(reminder.leave)}`);
     function waiting(live) {
       if (!reminder) return [];
-      const r = reminder, head = el('h3', headline()), p = el('p'), b = el('button', r.gone || r.told ? 'Done' : 'Cancel', { class: 'solo', type: 'button', 'aria-label': r.gone || r.told ? 'Clear the reminder' : 'Cancel the reminder' });
-      b.onclick = () => { setReminder(null); onChange(); };
+      const r = reminder, head = el('h3', headline()), p = el('p'), b = el('button', r.told === 'leave' && !r.gone ? "I've left" : r.gone || r.told ? 'Done' : 'Cancel', { class: 'solo', type: 'button', 'aria-label': r.told === 'leave' && !r.gone ? "I've left, so don't remind me again" : r.gone || r.told ? 'Clear the reminder' : 'Cancel the reminder' });
+      // Someone on the way still wants to see when the train comes, but no second message.
+      b.onclick = () => { if (r.told === 'leave' && !r.gone) { setReminder(L.tell(r, 'again', Date.now())); pushes.set(null); $('notice').hidden = true; } else change(null); onChange(); };
       head.append(b);
       const t = el('span', null, { class: 'train' }); t.append(bubble(r.color, r.end), trainName(r));
       p.append(t, r.gone ? ` may be canceled. Choose another train at ${label(r.station)}.` : ` reaches ${label(r.station)} at about ${clock(r.mid)}, ${r.walk} min walk`);
@@ -123,7 +136,7 @@
       const why = { gone: 'The one before may be canceled, so this is now the next train.', missed: "You can't catch the one before any more, so this is now the next train.", sooner: 'A sooner train is running late, so you can catch that one.' }[r.moved];
       if (why && !r.gone && !r.told) out.push(el('p', why));
       if (!r.gone && !live) out.push(el('p', "BART's live times are unavailable, so this uses its last ones."));
-      if (!r.gone && !r.told) out.push(el('p', allowed() ? 'Keep this page open. On a phone, keep it on the screen.' : 'Keep this page open and on the screen.', { class: 'keep' }));
+      if (!r.gone && !r.told) out.push(el('p', keep(), { class: 'keep' }));
       return out;
     }
 
@@ -140,13 +153,17 @@
     return {
       onChange(fn) { onChange = fn; },
       // After each new answer from BART, with the time it is from. app.js leaves out old answers that BART repeats.
-      update(at) { const r = reminder && L.follow(reminder, at); if (reminder) setReminder(r && L.advance(r, at)); },
+      update(at) {
+        if (!reminder) return;
+        const r = L.follow(reminder, at); // null once the train has left
+        if (r) setReminder(L.advance(r, at)); else change(null);
+      },
       waiting: () => !!reminder,
       headline: () => (reminder ? headline() : ''),
       draw(id, open, now, live) {
-        if (reminder && L.over(reminder, now)) setReminder(null);
+        if (reminder && L.over(reminder, now)) change(null);
         const what = reminder && L.news(reminder, now, live);
-        if (what) { tell(what, now, live); setReminder({ ...reminder, told: what }); }
+        if (what) { tell(what, now, live); setReminder(L.tell(reminder, what, now)); }
         $('reminder').hidden = !reminder;
         show('reminder', waiting(live));
         station = id;

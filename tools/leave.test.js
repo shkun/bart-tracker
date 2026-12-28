@@ -53,7 +53,7 @@ test('follows its own train when that one runs late, and speaks once', () => {
   assert.equal(L.news(r, T0 + 8 * min), 'leave');
   assert.equal(L.news(r, T0 + 10.5 * min, true), 'late'); // here by 18, and the walk is 8
   assert.equal(L.news(r, T0 + 10.5 * min, false), null);
-  assert.equal(L.news({ ...r, told: 'leave' }, T0 + 9 * min), null);
+  assert.equal(L.news(L.tell(r, 'leave', T0 + 8 * min), T0 + 9 * min), null);
 });
 
 test('finds its train again after the page is reloaded', () => {
@@ -78,16 +78,34 @@ test('says when BART stops listing the train, but not for one missing answer', (
   poll(2.1, [train(28, 2.1)]);
   r = L.follow(r, T0 + 2.1 * min);
   assert.equal(L.news(r, T0 + 2.1 * min), 'gone');
-  assert.equal(L.news({ ...r, told: 'gone' }, T0 + 3 * min), null);
+  assert.equal(L.news(L.tell(r, 'gone', T0 + 2.1 * min), T0 + 3 * min), null);
 });
 
 test('a train that leaves the board as it arrives is not called canceled', () => {
   const { L, poll, options } = setup();
   poll(0, [train(5)]);
   let r = L.remind(options(0, 1)[0], 'B', 'C', 1);
-  for (const t of [4.2, 5.5]) { poll(t, []); r = L.follow(r, T0 + t * min); }
+  poll(4.2, []);
+  r = L.follow(r, T0 + 4.2 * min);
   assert.equal(r.gone, false);
   assert.equal(L.over(r, T0 + 6.1 * min), true);
+});
+
+test('the reminder ends when its train leaves the station, and does not move to a later one', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(5), train(20)]);
+  let r = { ...L.remind(options(0, 1)[0], 'B', 'C', 1, true), told: 'leave' };
+  // In the station: BART shows "Leaving" until it has gone.
+  const leaving = { ...train(5), leaving: true, win: { 1: [T0 + 4 * min, T0 + 5 * min], 2: [T0 + 6 * min, T0 + 7 * min] } };
+  poll(5, [leaving, train(15, 5)]);
+  r = L.advance(L.follow(r, T0 + 5 * min), T0 + 5 * min);
+  assert.equal(r.told, 'leave');
+  assert.equal(L.over(r, T0 + 5 * min), false);
+  // Gone: listed only at the stations after this one, or nowhere.
+  poll(5.4, [{ ...train(5), next: 2, win: { 2: [T0 + 6 * min, T0 + 7 * min] } }, train(14.6, 5.4)]);
+  assert.equal(L.follow(r, T0 + 5.4 * min), null);
+  poll(5.8, [train(14.2, 5.8)]);
+  assert.equal(L.follow(r, T0 + 5.8 * min), null);
 });
 
 test('a reminder for the next train moves on when that one is gone', () => {
@@ -120,6 +138,24 @@ test('it also moves on when you can no longer catch the train, or can catch a so
   assert.deepEqual([(soon.hi - T0) / min, soon.moved], [12, 'sooner']);
   // Not once you are on your way.
   assert.equal(L.advance({ ...r, told: 'leave' }, T0 + 20 * min).id, r.id);
+});
+
+test('one more message for someone who has not left, with the next train, and then no more', () => {
+  const { L, poll, options } = setup(), names = { station: 'Embarcadero', train: 'Dublin' };
+  poll(0, [train(15), train(30)]);
+  let r = L.tell(L.remind(options(0, 8)[0], 'B', 'C', 8, true), 'leave', T0 + 5 * min);
+  assert.equal(L.news(r, T0 + 6.9 * min, true), null);
+  assert.equal(L.news(r, T0 + 7 * min, true), 'again'); // here by 15, with an 8 minute walk
+  poll(7, [train(8, 7), train(23, 7)]);
+  const m = L.message(r, 'again', T0 + 7 * min, true, names, L.after(r, T0 + 7 * min));
+  assert.equal(m.title, "Haven't left yet?");
+  assert.match(m.body, /^The next train gets to Embarcadero at about \d+:\d\d [AP]M\. Leave at \d+:\d\d [AP]M\.$/);
+  assert.equal(L.advance(r, T0 + 7 * min).id, r.id);
+  r = L.tell(r, 'again', T0 + 7 * min);
+  for (const t of [8, 10, 14]) assert.equal(L.news(r, T0 + t * min, true), null);
+  assert.equal(L.news({ ...r, gone: true }, T0 + 8 * min, true), null);
+  poll(8, [train(7, 8)]); // nothing later is listed, so there is nothing to say
+  assert.equal(L.message(r, 'again', T0 + 8 * min, true, names, L.after(r, T0 + 8 * min)), null);
 });
 
 test('a longer walk means leaving earlier', () => {
