@@ -115,6 +115,8 @@ For development only; the public site doesn't use it. It serves `public/` and an
 
 There is no Dockerfile. Google Cloud's buildpacks build the container, with the Node version from `service/package.json`.
 
+**Keep it at one instance.** The 20-second limit is kept in memory, so two instances would ask BART twice as often. The limit also caps the cost. Google may briefly run a second instance during a deploy or a traffic spike, which does no harm.
+
 ### The alert
 
 `/health` shares the feed's one request to BART. It answers 200 when live departures are coming in, or when BART lists no trains and is closed. Otherwise it answers 503, and `state` says why: BART can't be reached, refuses the key, sends something that can't be read, or lists no trains when some should be running.
@@ -122,8 +124,6 @@ There is no Dockerfile. Google Cloud's buildpacks build the container, with the 
 BART's answer doesn't say whether it is closed, so `trainsExpected` in `service/index.js` has the hours: from 5:30 AM on weekdays, 6:30 on Saturdays and 8:30 on Sundays and holidays, to midnight. That is an hour after the first trains, for slack. If BART changes its hours or the holidays with Sunday service, change it there. On a weekday with Sunday service that it doesn't know, you may get a false email in the early morning.
 
 An email goes out once two of the three places have failed for 15 minutes, which takes two rounds of checks. With Google's own delays, that is about 20 to 40 minutes after the feed fails.
-
-**Keep it at one instance.** The 20-second limit is kept in memory, so two instances would ask BART twice as often. The limit also caps the cost. Google may briefly run a second instance during a deploy or a traffic spike, which does no harm.
 
 ### What this file can't confirm
 
