@@ -1,2 +1,74 @@
-# bart-tracker
-BART Train tracker with estimated position based on live data
+# BART train map
+
+A live map of BART trains around the Bay Area.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 18 or later. There is nothing to install.
+
+    node server.js
+
+Then open http://localhost:5173. Set `PORT` to use another port, and `BART_API_KEY` to use your own BART key instead of BART's public one.
+
+To open the map on a phone, connect the phone to the same Wi-Fi as the computer and run:
+
+    node server.js --phone
+
+It prints the address to open on the phone. If the computer asks whether Node may accept incoming connections, allow it on private networks. Without `--phone`, only the computer itself can open the map.
+
+Tests: `npm test`
+
+## How trains are placed
+
+BART does not publish train GPS. It publishes how many minutes away each train is from each station.
+
+1. The page asks for those estimates every 20 seconds.
+2. Estimates at neighboring stations that belong to the same train are joined up, using the running time between stations from BART's timetable.
+3. Each train moves along its line at the pace that brings it to its next station when BART says it is due, and waits there until BART lists it as gone. It slows down or speeds up as estimates change, but does not stop between stations or run backwards. If it is more than 4 minutes out, it jumps.
+
+On the map a train is a small arrow in its line's color, solid in one direction and white-centered in the other (the legend says which), kept to the right of the line so that trains going opposite ways don't cover each other. Zoomed in, it is drawn at its real length, from the number of cars BART reports.
+
+The Oakland Airport connector has no live data, so it always follows the timetable. If BART's live data can't be reached, every train does, and the panel says so.
+
+## Ride back
+
+If your train home is a few minutes away, you can ride the other way first and board it at an earlier stop, before it fills up. Choose your station (or "Use my location"), open "Ride back" and choose your way home. The map takes the next train going the other way, of any line, and tells you the farthest station where you can safely get off. Every other train going the other way before yours is listed too, with the reason if it doesn't work.
+
+You still catch the same train home, so you get home at the same time. If no station is safe, it tells you to stay where you are.
+
+"Safe" means that even if the train out comes as late as BART's whole minutes allow, and your train home as early, you have at least 1 minute to change. "Tight" means that it only works on average. Where the two directions use different platforms, or where that isn't known, the map asks for 2 minutes. Once you start the ride, the map follows both trains and tells you to get off sooner if the timing slips.
+
+Browsers share location only with secure pages, so "Use my location" shows at http://localhost:5173 but not on a phone over Wi-Fi. Your location stays in the page.
+
+## The public version
+
+GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
+
+- **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
+- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key and keeps it in Secret Manager. Put the address it prints in `public/config.js`. Run it again after changing `service/`, or with `--new-key` to replace the key.
+
+## Files
+
+- `server.js`: serves the page and passes on BART's departures, asking BART at most every 15 seconds
+- `public/trains.js`: works out train positions
+- `public/rideback.js`: works out how far you can ride back
+- `public/rideview.js`: shows that, and follows the ride
+- `public/map.js`: draws the map, lines, stations and trains
+- `public/app.js`: fetches data and runs the panel
+- `public/config.js`: the address of the public feed
+- `service/`: the public feed and the script that sets it up
+- `public/schedule.js`: stations, line shapes and timetable, built from BART's GTFS
+- `public/data/`: streets, parks, water, hills and place names
+
+## Update the timetable
+
+The timetable in this copy runs to January 10, 2027. After BART publishes a new one, download the GTFS zip from https://www.bart.gov/schedules/developers/gtfs and run:
+
+    python3 tools/build_schedule.py google_transit.zip
+
+## Credits
+
+- Train and timetable data: BART, under its [Developer License Agreement](https://www.bart.gov/dla). This project is not affiliated with BART.
+- Streets, parks, water and places: © OpenStreetMap contributors and Overture Maps Foundation
+- Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
+- [MapLibre GL JS](https://maplibre.org), [PMTiles](https://protomaps.com/docs/pmtiles), [Barlow](https://github.com/jpt/barlow) typeface (OFL)

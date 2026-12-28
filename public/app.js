@@ -1,0 +1,292 @@
+// Fetches live departures, runs the animation and handles the panel.
+(function () {
+  const M = window.BartMap, S = window.SCHEDULE, model = window.Trains.create(S);
+  const $ = id => document.getElementById(id);
+  const NAMES = { YELLOW: 'Yellow', ORANGE: 'Orange', GREEN: 'Green', RED: 'Red', BLUE: 'Blue', GREY: 'Airport connector' };
+  // The public site is on https and reads the shared feed in config.js. Run locally, server.js answers.
+  // Never ask BART from here: that would be one request per visitor.
+  const FEED = location.protocol === 'https:' && window.BART_FEED || 'api/etd';
+  const POLL = 20e3, STALE = 180e3;
+  // Where each line's trains are headed, towards the start (solid) and the end (white center) of the line.
+  const ENDS = { RED: ['Richmond', 'Millbrae'], YELLOW: ['Antioch', 'SFO / Millbrae'], ORANGE: ['Richmond', 'Berryessa'], GREEN: ['Berryessa', 'Daly City'], BLUE: ['Dublin', 'Daly City'], GREY: ['Coliseum', 'OAK Airport'] };
+  const CAR = 21.3; // metres
+  const label = id => M.SHORT[id] || (S.stations[id] || [id])[0];
+  const clock = ms => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+
+  let hidden = new Set(), trains = [], boards = null, liveAt = 0, tried = false;
+  const pick = { train: null, station: null };
+  let tab = 'board', target = null, view; // the ride back section, and the station it says to get off at
+  try { if (localStorage.getItem('tab') === 'ride') tab = 'ride'; } catch { /* no storage */ }
+  let shown = [];
+  try { hidden = new Set(JSON.parse(localStorage.getItem('hiddenLines')) || []); } catch { /* no storage */ }
+  M.setHidden(hidden);
+
+  // ---- data
+  async function get(url) {
+    const r = await fetch(url, { signal: AbortSignal.timeout(12e3), cache: 'no-store' });
+    if (!r.ok) throw new Error(url.split('?')[0] + ' answered ' + r.status);
+    const j = await r.json();
+    if (!j.root || !j.root.station) throw new Error('No departures in the answer');
+    return j;
+  }
+  async function poll() {
+    try {
+      const j = await get(FEED);
+      const now = Date.now(), t = now - (j.ageMs || 0);
+      boards = model.parseEtd(j);
+      view.update(boards, t);
+      const was = isLive() ? trains.filter(x => x.source === 'live') : [];
+      liveAt = t;
+      trains = model.merge(was, model.fromBoards(boards, t), now);
+    } catch (e) { console.warn('Live departures are unavailable:', e.message || e); }
+    tried = true;
+    panel();
+  }
+  const isLive = () => Date.now() - liveAt < STALE;
+
+  function current(now) {
+    if (isLive()) return trains.filter(t => (now - (t.show ?? t.T)) / 1000 <= t.arr[t.arr.length - 1] + 20).concat(model.timetable(now, 'GREY'));
+    return tried ? model.timetable(now) : [];
+  }
+
+  // ---- animation
+  let last = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (ts - last < 15) return;
+    const dt = Math.min(1, (ts - last) / 1000), now = Date.now();
+    last = ts;
+    for (const t of trains) if (t.show != null) model.correct(t, dt, now);
+    M.begin();
+    shown = current(now).filter(t => !hidden.has(t.color)).map(t => {
+      const l = model.locate(t, now);
+      // Standing at the end of the line: face the way it came in.
+      const end = l.a === l.b, n = t.stops.length;
+      const p = M.beside(end ? M.place(t.color, t.stops[n - 2], l.a, 1) : M.place(t.color, l.a, l.b, l.f));
+      return { ...p, id: t.id, color: t.color, metres: (t.length || (t.color === 'GREY' ? 2 : 8)) * CAR, t };
+    });
+    M.drawTrains(shown, pick.train, pick.station, target);
+  }
+
+  // ---- panel
+  const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const ways = {}, rows = {}; // for each line, its two direction bubbles and its buttons
+  const only = c => !hidden.has(c) && hidden.size === Object.keys(S.lines).length - 1;
+  function setLines(next) {
+    hidden = next;
+    try { localStorage.setItem('hiddenLines', JSON.stringify([...hidden])); } catch { /* no storage */ }
+    M.setHidden(hidden);
+    if (pick.train) { const t = shown.find(x => x.id === pick.train); if (!t || hidden.has(t.color)) pick.train = null; }
+    lineButtons(); panel();
+  }
+  function lineButtons() {
+    for (const c in rows) {
+      const { row, toggle, solo } = rows[c], on = only(c);
+      row.classList.toggle('off', hidden.has(c));
+      toggle.setAttribute('aria-pressed', !hidden.has(c));
+      solo.setAttribute('aria-pressed', on);
+      solo.textContent = on ? 'Show all' : 'Only';
+      solo.setAttribute('aria-label', on ? 'Show all lines' : `Show only ${NAMES[c]}`);
+    }
+  }
+  for (const c in S.lines) {
+    const row = el('div', null, { class: 'line', 'data-c': c });
+    const toggle = el('button', null, { class: 'toggle', 'data-line': c, title: 'Show or hide this line' });
+    toggle.append(el('i'), el('span', NAMES[c]));
+    toggle.onclick = () => { const next = new Set(hidden); if (!next.delete(c)) next.add(c); setLines(next); };
+    const solo = el('button', 'Only', { class: 'solo', 'data-only': c });
+    solo.onclick = () => setLines(new Set(only(c) ? [] : Object.keys(S.lines).filter(x => x !== c)));
+    ways[c] = ['solid', 'open'].map(look => el('span', null, { class: 'way ' + look, role: 'img' }));
+    row.append(toggle, solo, ...ways[c]);
+    const key = el('div', null, { 'data-c': c });
+    ENDS[c].forEach((name, end) => { const s = el('span'); s.append(el('i', null, { class: end ? 'open' : 'solid' }), name); key.append(s); });
+    $('key').append(key);
+    rows[c] = { row, toggle, solo };
+    $('lines').append(row);
+  }
+  lineButtons();
+
+  // Each section folds away to one line of the same width, for a clear view of the map.
+  const FOLDS = { linesFolded: ['fold', 'the lines'], stopFolded: ['foldStop', 'the station'] };
+  const isFolded = key => $('side').classList.contains(key);
+  function fold(key, on) {
+    const [id, what] = FOLDS[key];
+    $('side').classList.toggle(key, on);
+    $(id).setAttribute('aria-expanded', !on);
+    $(id).title = (on ? 'Show ' : 'Hide ') + what;
+    $(id).setAttribute('aria-label', $(id).title);
+    try { localStorage.setItem(key, on ? '1' : ''); } catch { /* no storage */ }
+  }
+  for (const key in FOLDS) {
+    let on = false;
+    try { on = !!localStorage.getItem(key); } catch { /* no storage */ }
+    fold(key, on);
+    $(FOLDS[key][0]).onclick = () => { fold(key, !isFolded(key)); panel(); };
+  }
+
+  for (const id of Object.keys(S.stations).sort((a, b) => label(a).localeCompare(label(b), 'en', { numeric: true }))) $('station').append(el('option', label(id), { value: id }));
+  $('station').onchange = e => { pick.station = e.target.value || null; where(''); panel(); };
+  $('clear').onclick = () => { pick.station = null; where(''); panel(); $('station').focus(); };
+
+  // ---- location: only used here in the page, to pick the nearest station
+  function where(text) { $('where').textContent = text; $('where').hidden = !text; }
+  $('locate').hidden = !window.isSecureContext || !navigator.geolocation; // browsers share it only with https pages and localhost
+  $('locate').onclick = () => {
+    where('Finding your station');
+    navigator.geolocation.getCurrentPosition(p => {
+      const { longitude, latitude, accuracy } = p.coords, n = M.nearest(longitude, latitude), miles = n.metres / 1609.34;
+      if (miles > 60) return where('You seem to be far from BART. Choose a station from the list.');
+      pick.station = n.id;
+      where(`${label(n.id)} looks nearest, ${miles < 0.1 ? 'right where you are' : 'about ' + miles.toFixed(1) + ' miles away'}. ${accuracy > 400 ? 'Your location is rough here, so check' : 'Change it'} if that's wrong.`);
+      panel();
+    }, e => where(e.code === 1 ? 'Location is turned off for this page. Choose your station from the list.' : "Couldn't find your location. Choose your station from the list."), { enableHighAccuracy: true, timeout: 12e3, maximumAge: 60e3 });
+  };
+  function setTab(next, focus) {
+    tab = next;
+    try { localStorage.setItem('tab', tab); } catch { /* no storage */ }
+    panel();
+    if (focus) $(tab === 'ride' ? 'tabRide' : 'tabBoard').focus();
+  }
+  $('tabBoard').onclick = () => setTab('board');
+  $('tabRide').onclick = () => setTab('ride');
+  $('tabs').onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setTab(tab === 'ride' ? 'board' : 'ride', true); };
+
+  // Estimated speed now: how far the train moves in the next second.
+  function speed(t, now) {
+    const at = l => M.distance(t.color, l.a, l.b, l.f);
+    return Math.round(Math.abs(at(model.locate(t, now + 1000 * (t.pace ?? 1))) - at(model.locate(t, now))) * 2.23694 / 5) * 5;
+  }
+  const cars = n => n + (n === 1 ? ' car' : ' cars');
+  const mins = ms => { const m = Math.max(0, Math.round((ms - Date.now()) / 60e3)); return m ? m + ' min' : 'now'; };
+  function panel() {
+    const now = Date.now(), list = current(now), live = isLive();
+    for (const c in S.lines) ways[c].forEach((b, end) => {
+      const n = list.filter(t => t.color === c && (t.stops[1] > t.stops[0] ? 1 : 0) === end).length;
+      if (b.textContent === String(n)) return;
+      b.textContent = n;
+      b.classList.toggle('none', !n);
+      b.title = `${n} ${n === 1 ? 'train' : 'trains'} to ${ENDS[c][end]}`;
+      b.setAttribute('aria-label', b.title);
+    });
+    $('dot').className = live ? 'live' : tried ? 'timetable' : '';
+    const n = list.length, next = n ? null : model.nextStart(now);
+    let text = 'Connecting to BART';
+    if (live || tried) text = n ? `${n} trains, ${live ? 'live from BART at ' + clock(liveAt) : 'from the timetable. Live data is unavailable'}` : 'No trains are running' + (next ? `. The first leaves at ${clock(next)}` : '');
+    if (!live && tried && now > Date.UTC(model.lastDate.slice(0, 4), model.lastDate.slice(4, 6) - 1, +model.lastDate.slice(6) + 2)) text += '. The saved timetable has expired';
+    if ($('statusText').textContent !== text) $('statusText').textContent = text;
+    trainCard(list, now);
+    stationCard(now, live);
+    $('side').classList.toggle('hasTrain', !!pick.train);
+    $('side').classList.toggle('hasStation', !!pick.station || view.active);
+  }
+  // The same bubble as in the legend: solid towards the start of the line, white in the middle towards the end.
+  const bubble = (color, end) => el('i', null, { class: 'dot ' + (end ? 'open' : 'solid'), 'data-c': color });
+  const row = (what, when) => { const li = el('li'), a = el('span'); a.append(...what); li.append(a, el('span', when)); return li; };
+
+  function trainCard(list, now) {
+    const box = $('train'), t = list.find(x => x.id === pick.train);
+    if (!t) { pick.train = null; box.hidden = true; return; }
+    const head = el('header'), close = el('button', '×', { id: 'close', 'aria-label': 'Close' }), h2 = el('h2'), ol = el('ol');
+    close.onclick = () => { pick.train = null; panel(); };
+    h2.append(bubble(t.color, t.stops[1] > t.stops[0]), 'To ' + (t.destName || label(t.dest)));
+    const bits = [NAMES[t.color] + (t.color === 'GREY' ? '' : ' line')];
+    if (t.length) bits.push(cars(t.length));
+    if (t.source === 'live') bits.push(t.delay >= 60 ? Math.round(t.delay / 60) + ' min late' : 'on time'); else bits.push('timetable position');
+    const l = model.locate(t, now), mph = speed(t, now), name = i => label(S.lines[t.color][i]);
+    head.append(h2, close, el('p', bits.join(', ')), el('p', l.stopped ? (l.a === l.b ? 'Arrived at ' : 'Stopped at ') + name(l.a) : `About ${mph} mph, ${name(l.a)} to ${name(l.b)}`, { class: 'speed' }));
+    for (const s of model.ahead(t, now)) ol.append(row([label(s.station)], mins(s.due)));
+    const refocus = document.activeElement && document.activeElement.id === 'close';
+    box.replaceChildren(head, ol); box.hidden = false;
+    if (refocus) close.focus();
+  }
+
+  // ---- departures to one destination, on any line, remembered like the way home
+  let towards = null, drawn = '';
+  try { towards = localStorage.getItem('departuresTo') || null; } catch { /* no storage */ }
+  function setTowards(dest) {
+    towards = dest;
+    try { localStorage.setItem('departuresTo', dest || ''); } catch { /* no storage */ }
+    panel();
+  }
+
+  function stationCard(now, live) {
+    const id = pick.station;
+    $('station').value = id || '';
+    $('clear').hidden = !id;
+    const going = view.active;
+    $('stop').classList.toggle('going', going); // a ride takes over the card until it ends
+    if (going && isFolded('stopFolded')) fold('stopFolded', false); // its instructions have to stay in view
+    $('stopName').textContent = id && isFolded('stopFolded') ? label(id) : 'Station';
+    $('hint').hidden = !!id || going;
+    $('tabs').hidden = !id || going;
+    $('ride').hidden = !going && !(id && tab === 'ride');
+    $('board').hidden = going || !id || tab === 'ride';
+    for (const [b, on] of [['tabBoard', tab !== 'ride'], ['tabRide', tab === 'ride']]) { $(b).setAttribute('aria-selected', on); $(b).tabIndex = on ? 0 : -1; }
+    target = $('ride').hidden ? null : view.draw(id, now, live);
+    if ($('board').hidden) return;
+    const onBoard = live && boards[id] && boards[id].length;
+    const all = onBoard ? boards[id].map(e => ({ ...e, minutes: e.leaving ? 0 : Math.max(0, Math.round(e.minutes - (now - liveAt) / 60e3)) })) : model.timetableBoard(id, now, 200);
+    // One destination, if asked for and if trains go there from here.
+    const one = towards && (all.some(e => e.dest === towards) || model.timetableBoard(id, now, 200).some(e => e.dest === towards)) ? towards : null;
+    const endOf = e => { const at = model.pathIndex[e.color] || {}; return at[e.dest] > at[id] ? 1 : 0; };
+    const list = one ? all.filter(e => e.dest === one) : all;
+    const ol = el('ol'), seen = new Set();
+    for (const e of list.slice(0, 12)) {
+      const name = e.destName || label(e.dest), what = [bubble(e.color, endOf(e)), name];
+      if (e.length) what.push(el('small', ' ' + cars(e.length)));
+      const li = row(what, e.minutes ? e.minutes + ' min' : 'now');
+      if (!one && !seen.has(e.dest)) { // the first train to each destination has the button
+        seen.add(e.dest);
+        const b = el('button', 'Only', { class: 'solo', type: 'button', 'aria-label': `Show only trains to ${name}` });
+        b.onclick = () => setTowards(e.dest);
+        li.lastChild.before(b);
+      }
+      ol.append(li);
+    }
+    const head = el('div', null, { class: 'boardHead' }), kind = onBoard ? 'Live departures' : 'Timetabled departures';
+    if (one) {
+      const b = el('button', 'Show all', { class: 'solo', type: 'button', 'aria-pressed': 'true' });
+      b.onclick = () => setTowards(null);
+      head.append(el('p', `${kind} to ${(list[0] && list[0].destName) || label(one)}`), b);
+      if (!list.length) ol.append(el('li', 'None listed right now'));
+    } else head.append(el('p', list.length ? kind : 'No departures in the next 90 minutes'));
+    // Only redraw when something changed, so a button isn't replaced while it is being pressed.
+    const next = el('div'); next.append(head, ol);
+    if (next.innerHTML === drawn) return;
+    const held = $('board').contains(document.activeElement);
+    drawn = next.innerHTML;
+    $('board').replaceChildren(head, ol);
+    if (held) { const b = $('board').querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  }
+
+  // ---- map
+  M.onClick((x, y) => {
+    const t = nearest(x, y), s = !t && M.stationAt(x, y);
+    if (t || !s) pick.train = t ? t.id : null;
+    else { pick.station = s; pick.train = null; where(''); fold('stopFolded', false); }
+    panel();
+    // On a phone the card opens over the lower part of the map. Keep what was tapped in view.
+    const top = $('side').getBoundingClientRect().top;
+    if ((t || s) && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
+  });
+  M.onHover((x, y) => !!(nearest(x, y) || M.stationAt(x, y)));
+  const nearest = (x, y) => {
+    let best = null, bd = 17;
+    for (const t of shown) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = t; } }
+    return best;
+  };
+  addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) pick.train = null; else pick.station = null; panel(); } });
+
+  view = window.RideView.create(S, model, { el, bubble, label, NAMES, clock, ENDS });
+  view.onChange((moved, from, to) => {
+    panel();
+    if (moved) $('stop').scrollTop = 0;
+    if (to) M.show(from, to);
+  });
+  panel();
+  if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
+  requestAnimationFrame(frame);
+  poll(); setInterval(() => { if (!document.hidden) poll(); }, POLL);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  setInterval(panel, 2000);
+})();

@@ -1,0 +1,84 @@
+// Makes fake live boards from the timetable, then checks that trains are found where they really are.
+const test = require('node:test');
+const assert = require('node:assert');
+global.window = {};
+require('../public/schedule.js');
+const S = window.SCHEDULE;
+const { create } = require('../public/trains.js');
+
+const at = (s) => Date.parse(s + '-08:00');
+function fakeEtd(model, now) {
+  const station = Object.keys(S.stations).map(abbr => {
+    const est = [];
+    for (const e of model.timetableBoard(abbr, now, 999)) {
+      if (e.color === 'GREY') continue;
+      if (est.filter(x => x.k === e.color + e.dest).length >= 3) continue; // BART lists about three per destination
+      est.push({ k: e.color + e.dest, abbreviation: e.dest, destination: e.dest, estimate: [{ minutes: e.minutes ? String(e.minutes) : 'Leaving', color: e.color, length: '8', delay: '0', cancelflag: '0' }] });
+    }
+    return { abbr, etd: est };
+  });
+  return { root: { station } };
+}
+
+for (const when of ['2026-12-28T08:10:00', '2026-12-28T17:33:20', '2026-12-27T11:05:00', '2026-12-29T00:20:00', '2027-02-10T09:00:00']) {
+  test('finds the trains at ' + when, () => {
+    const model = create(S), now = at(when);
+    const real = model.timetable(now).filter(t => t.color !== 'GREY');
+    const got = model.fromBoards(model.parseEtd(fakeEtd(model, now)), now);
+    const x = t => { const l = model.locate(t, now); return l.a + (l.b - l.a) * l.f; };
+    const left = [...got]; let miss = 0, worst = 0;
+    for (const r of real) {
+      const i = left.map((g, i) => [Math.abs(x(g) - x(r)), i]).filter(([, i]) => left[i].color === r.color && left[i].dest === r.dest).sort((a, b) => a[0] - b[0])[0];
+      if (!i || i[0] > 1.5) { const l = model.locate(r, now); if (l.b !== r.stops.at(-1) && l.k) miss++; continue; }
+      worst = Math.max(worst, i[0]); left.splice(i[1], 1);
+    }
+    console.log(when, { real: real.length, got: got.length, miss, phantom: left.length, worst: +worst.toFixed(2) });
+    assert.ok(real.length > 0);
+    assert.ok(miss <= 1, 'missed ' + miss);
+    assert.ok(left.length <= 2, 'phantoms ' + left.length);
+  });
+}
+
+test('a train keeps its identity and finishes its last hop', () => {
+  const model = create(S); let trains = [], jumps = 0;
+  const pos = new Map();
+  for (let now = at('2026-12-28T08:00:00'), end = now + 40 * 60e3; now < end; now += 20e3) {
+    trains = model.merge(trains, model.fromBoards(model.parseEtd(fakeEtd(model, now)), now), now);
+    for (const t of trains) { t.show = t.T; const l = model.locate(t, now), x = l.a + (l.b - l.a) * l.f; if (pos.has(t.id) && Math.abs(pos.get(t.id) - x) > 1.6) jumps++; pos.set(t.id, x); }
+  }
+  console.log({ ids: pos.size, jumps });
+  assert.ok(jumps < 5);
+});
+
+test('trains keep moving between stations, never backwards, and stay close to the timetable', () => {
+  const model = create(S); let trains = [], still = 0, back = 0, seen = 0;
+  const off = []; // distance from the real train, in stations
+  const last = new Map(), start = at('2026-12-28T08:00:00');
+  for (let now = start; now < start + 20 * 60e3; now += 1000) {
+    // BART's whole minutes stay the same for a few updates in a row.
+    if ((now - start) % 20e3 === 0) trains = model.merge(trains, model.fromBoards(model.parseEtd(fakeEtd(model, now)), now), now);
+    for (const t of trains) {
+      model.correct(t, 1, now);
+      const l = model.locate(t, now), x = (l.a + (l.b - l.a) * l.f) * Math.sign(t.stops[1] - t.stops[0]), p = last.get(t.id) || { x, n: 0 };
+      if (x < p.x - 1e-6) back++;
+      const n = !l.stopped && l.f > 0.02 && l.f < 0.98 && x - p.x < 1e-4 ? p.n + 1 : 0;
+      still = Math.max(still, n); last.set(t.id, { x, n });
+      if (now > start + 5 * 60e3 && now % 10e3 === 0) {
+        const real = model.timetable(now, t.color).filter(r => r.dest === t.dest).map(r => { const q = model.locate(r, now); return Math.abs((q.a + (q.b - q.a) * q.f) * Math.sign(t.stops[1] - t.stops[0]) - x); });
+        if (real.length && t.next && t.next < t.stops.length - 1) { seen++; off.push(Math.min(...real)); }
+      }
+    }
+  }
+  console.log({ still, back, median: off.sort((a, b) => a - b)[off.length >> 1].toFixed(2), worst: off.at(-1).toFixed(2) });
+  assert.ok(seen > 0);
+  assert.ok(still <= 3, 'stood still for ' + still + ' s');
+  assert.strictEqual(back, 0);
+  assert.ok(off.at(-1) < 1, 'off by ' + off.at(-1) + ' stations');
+});
+
+test('holiday and expired timetables', () => {
+  const model = create(S);
+  assert.ok(model.timetable(at('2027-01-01T12:00:00')).length > 0);
+  assert.strictEqual(model.timetable(at('2026-12-28T03:20:00')).length, 0);
+  assert.ok(model.nextStart(at('2026-12-28T03:20:00')) > 0);
+});
