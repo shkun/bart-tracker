@@ -1,0 +1,102 @@
+// Run with: npm test
+const test = require('node:test'), assert = require('node:assert');
+const { create } = require('../public/leave.js');
+const RideBack = require('../public/rideback.js');
+
+// A made-up line. Trains take two minutes between stations. Times are in minutes; BART's windows are a minute wide.
+const S = { lines: { BLUE: ['A', 'B', 'C', 'D'], RED: ['X', 'C', 'Y'], GREY: ['D', 'OAK'] } };
+const pathIndex = Object.fromEntries(Object.entries(S.lines).map(([c, l]) => [c, Object.fromEntries(l.map((s, i) => [s, i]))]));
+const min = 60e3, T0 = 1e12;
+// `at`: BART says this many minutes to station B, as seen at minute t.
+function train(at, t = 0, dest = 'D', stops = [0, 1, 2, 3]) {
+  const due = T0 + (t + at) * min;
+  return { key: 'BLUE+' + dest, color: 'BLUE', stops, arr: stops.map((_, n) => n * 120), next: 1, T: due - 2 * min, dest, destName: dest, win: { [stops[1]]: [due - min, due], [stops[2]]: [due + min, due + 2 * min] } };
+}
+function setup() {
+  let list = [];
+  const model = { pathIndex, fromBoards: () => list }, R = RideBack.create(S, model), L = create(S, model, R);
+  const poll = (t, trains) => { list = trains; R.update({}, T0 + t * min); };
+  return { L, poll, options: (t, walk, to = 'C') => L.trains('B', to, walk, T0 + t * min) };
+}
+
+test('counts back from the earliest arrival, with a minute to spare', () => {
+  const { poll, options } = setup();
+  poll(0, [train(15)]); // here in 14 to 15 minutes
+  const [o] = options(0, 8);
+  assert.equal((o.leave - T0) / min, 14 - 8 - 1);
+  assert.equal(o.can, 'wait');
+});
+
+test('says which trains you can still make', () => {
+  const { poll, options } = setup();
+  poll(0, [train(5), train(8), train(20)]);
+  assert.deepEqual(options(0, 8).map(o => o.can), ['no', 'now', 'wait']);
+});
+
+test('lists only trains that go to your stop without a change', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(10), train(12, 0, 'C', [0, 1, 2]), train(9, 0, 'A', [3, 2, 1, 0])]);
+  assert.equal(options(0, 5, 'C').length, 2);
+  assert.equal(options(0, 5, 'D').length, 1);
+  assert.deepEqual(L.reach('C').sort(), ['A', 'B', 'D', 'X', 'Y']);
+  assert.deepEqual(L.reach('D').sort(), ['A', 'B', 'C']); // the airport connector has no live times
+});
+
+test('follows its own train when that one runs late, and speaks once', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(15), train(30)]);
+  let r = L.remind(options(0, 8)[0], 'B', 'C', 8);
+  poll(1, [train(17, 1), train(29, 1)]); // 3 minutes later than before
+  r = L.follow(r, T0 + min);
+  assert.equal((r.leave - T0) / min, 17 - 8 - 1);
+  assert.equal(L.news(r, T0 + 7.9 * min), null);
+  assert.equal(L.news(r, T0 + 8 * min), 'leave');
+  assert.equal(L.news({ ...r, told: 'leave' }, T0 + 9 * min), null);
+});
+
+test('finds its train again after the page is reloaded', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(15), train(30)]);
+  const { id, ...saved } = L.remind(options(0, 8)[1], 'B', 'C', 8);
+  const after = setup();
+  after.poll(2, [train(13, 2), train(29, 2)]);
+  const r = after.L.follow(JSON.parse(JSON.stringify(saved)), T0 + 2 * min);
+  assert.equal((r.hi - T0) / min, 31);
+});
+
+test('says when BART stops listing the train, but not for one missing answer', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(15), train(30)]);
+  let r = L.remind(options(0, 8)[0], 'B', 'C', 8);
+  poll(1, [train(29, 1)]);
+  r = L.follow(r, T0 + min);
+  assert.equal(L.news(r, T0 + min), null);
+  poll(1.4, [train(13.6, 1.4), train(28.6, 1.4)]);
+  assert.equal(L.follow(r, T0 + 1.4 * min).missing, null);
+  poll(2.1, [train(28, 2.1)]);
+  r = L.follow(r, T0 + 2.1 * min);
+  assert.equal(L.news(r, T0 + 2.1 * min), 'gone');
+  assert.equal(L.news({ ...r, told: 'gone' }, T0 + 3 * min), null);
+});
+
+test('a train that leaves the board as it arrives is not called canceled', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(5)]);
+  let r = L.remind(options(0, 1)[0], 'B', 'C', 1);
+  for (const t of [4.2, 5.5]) { poll(t, []); r = L.follow(r, T0 + t * min); }
+  assert.equal(r.gone, false);
+  assert.equal(L.over(r, T0 + 6.1 * min), true);
+});
+
+test('a longer walk means leaving earlier', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(15)]);
+  const r = L.walking(L.remind(options(0, 8)[0], 'B', 'C', 8), 10);
+  assert.equal((r.leave - T0) / min, 14 - 10 - 1);
+});
+
+test('the message says so when live times have stopped', () => {
+  const { L } = setup(), r = { mid: T0 + 10 * min, walk: 8 }, names = { station: 'Embarcadero', train: 'Dublin' };
+  assert.deepEqual(L.message(r, 'leave', T0, true, names), { title: 'Leave now for Embarcadero', body: 'Your Dublin train gets there in about 10 min. Your walk is 8 min.' });
+  assert.match(L.message(r, 'leave', T0, false, names).body, /live times are unavailable/);
+});

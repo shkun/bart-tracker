@@ -20,7 +20,7 @@ It prints the address to open on the phone. If the computer asks whether Node ma
 
 ## Tests
 
-- `npm test` checks the train positions, Ride back, the feed and the script that sets it up. It needs nothing installed.
+- `npm test` checks the train positions, Ride back, Time to leave, the feed and the script that sets it up. It needs nothing installed.
 - `npm run test:timetable` checks the timetable update. It needs Python 3.9 or later.
 - `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
 
@@ -50,6 +50,12 @@ The `start-this-ride` branch keeps the version from December 27, 2026, which cou
 
 Browsers share location only with secure pages, so "Use my location" shows at http://localhost:5173 but not on a phone over Wi-Fi. Your location stays in the page.
 
+## Time to leave
+
+Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. The list shows when to leave for each direct train. Press "Remind me" beside one and a message tells you when to go. If the train runs late, so does the message, and if BART stops listing the train, you're told.
+
+The page has to stay open, and on a phone it has to stay on the screen. Where the browser allows notifications, the message also shows as one of those. Browsers allow them only on secure pages, so not on a phone over Wi-Fi. "See an example" shows the message right away.
+
 ## How it works, for riders
 
 The "?" button opens a short guide for riders. Its text is in `public/index.html`, so change it there when the map changes. A screen test checks that the button names in it are still the ones on the map.
@@ -71,6 +77,8 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 - `public/trains.js`: works out train positions
 - `public/rideback.js`: works out how far you can ride back
 - `public/rideview.js`: shows that
+- `public/leave.js`: works out when to leave for a train
+- `public/leaveview.js`: shows that, and the reminder
 - `public/map.js`: draws the map, lines, stations and trains
 - `public/app.js`: fetches data and runs the panel
 - `public/config.js`: the address of the public feed

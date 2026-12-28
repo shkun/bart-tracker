@@ -16,8 +16,8 @@ const day = new Date(at(last(5), '10:00:00'));
 const cutOff = (error, site) => error.replace('http: /', 'http://').startsWith(`Fetch API cannot load ${site}/`) && error.endsWith('due to access control checks.');
 
 const test = base.extend({
-  // What the feed answers. A test can take a destination out, or turn the feed off.
-  feed: async ({}, use) => use({ off: false, without: null, asked: [] }),
+  // What the feed answers. A test can take a destination out, let minutes pass, or turn the feed off.
+  feed: async ({}, use) => use({ off: false, without: null, later: 0, asked: [] }),
   page: async ({ page, feed, baseURL }, use) => {
     const errors = [], outside = [];
     page.on('pageerror', e => { if (!cutOff(String(e), baseURL)) errors.push(String(e)); });
@@ -33,12 +33,13 @@ const test = base.extend({
 function answer(route, feed) {
   feed.asked.push(route.request().url());
   if (feed.off) return route.fulfill({ status: 503, json: { error: 'off' }, headers: { 'Access-Control-Allow-Origin': '*' } });
-  const station = RECORDED.root.station.map(s => ({ ...s, etd: s.etd.filter(e => e.abbreviation !== feed.without) }));
+  const station = RECORDED.root.station.map(s => ({ ...s, etd: s.etd.filter(e => e.abbreviation !== feed.without).map(e => (feed.later ? { ...e, estimate: e.estimate.map(m => ({ ...m, minutes: String((+m.minutes || 0) - feed.later) })).filter(m => m.minutes > 0) } : e)) }));
   return route.fulfill({ json: { ageMs: 0, root: { station } }, headers: { 'Access-Control-Allow-Origin': '*' } });
 }
 
 const status = page => page.locator('#statusText');
 const board = page => page.locator('#board');
+const remind = page => page.locator('#leaveTrains').getByRole('button', { name: /^Remind me/ });
 async function open(page) { await page.goto('/'); await expect(status(page)).toContainText('live from BART'); }
 // Wait until the map has moved and loaded.
 const finished = page => expect.poll(() => page.evaluate(() => !BartMap.map.isMoving() && BartMap.map.areTilesLoaded()), { timeout: 20e3 }).toBe(true);
@@ -145,11 +146,109 @@ test('suggests where to ride back to', async ({ page }) => {
   await expect(page.locator('#advice')).toContainText('Other trains going the other way');
 });
 
+// Minutes go by: the clock and BART's answers move on together.
+async function pass(page, feed, minutes) {
+  feed.later = minutes;
+  await page.clock.setFixedTime(new Date(+day + minutes * 60e3));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(status(page)).toContainText(`live from BART at 10:${String(minutes).padStart(2, '0')} AM`);
+}
+// Stands in for the browser's own notifications, and keeps what was sent.
+const notifications = (page, permission) => page.addInitScript(answer => {
+  window.sent = [];
+  window.Notification = class { static permission = 'default'; static async requestPermission() { return (window.Notification.permission = answer); } constructor(title, o) { window.sent.push(title + '. ' + o.body); } };
+}, permission);
+async function openLeave(page) {
+  await open(page);
+  await page.selectOption('#station', 'EMBR');
+  await page.click('#tabLeave');
+  await page.selectOption('#leaveTo', 'DUBL');
+  await page.selectOption('#walk', '8');
+}
+
+test('reminds you when to leave for the train you chose', async ({ page, feed }) => {
+  await notifications(page, 'granted');
+  await openLeave(page);
+  // Dublin trains are 1, 19 and 38 minutes away. A later one is only listed at stations before this one so far.
+  await expect(page.locator('#leaveTrains')).toContainText('One train leaves before you can get there.');
+  await expect(page.locator('#leaveTrains li')).toHaveText([/Leave in 9 min, train in 1[89] min/, /Leave in 28 min, train in 3[78] min/, /Leave in 4\d min/]);
+  await remind(page).first().click();
+  await expect(page.locator('#reminder')).toContainText('Leave in 9 min');
+  await expect(page.locator('#leaveTrains li').first().getByRole('button')).toHaveText('Reminder set');
+  // It stays when you look at something else, and through a reload.
+  await page.click('#clear');
+  await reopen(page);
+  await expect(page.locator('#reminder')).toContainText('Leave in 9 min');
+  await expect(page.locator('#notice')).toBeHidden();
+  await pass(page, feed, 10);
+  await expect(page.locator('#notice')).toContainText('Leave now for Embarcadero');
+  await expect(page.locator('#notice')).toContainText('Your Dublin/Pleasanton train gets there in about 9 min. Your walk is 8 min.');
+  await expect(page.locator('#reminder')).toContainText('Leave now');
+  await page.click('#noticeClose');
+  await page.waitForTimeout(2500); // the panel has been drawn again
+  await expect(page.locator('#notice')).toBeHidden();
+  await pass(page, feed, 21);
+  await expect(page.locator('#reminder')).toBeHidden();
+});
+
+test('uses the notifications of the browser when they are allowed', async ({ page, feed }) => {
+  await notifications(page, 'granted');
+  await openLeave(page);
+  await remind(page).first().click();
+  await expect(page.locator('#reminder')).toContainText('Keep this page open. On a phone');
+  await pass(page, feed, 10);
+  await expect(page.locator('#notice')).toBeVisible();
+  expect(await page.evaluate(() => window.sent)).toEqual([expect.stringMatching(/^Leave now for Embarcadero\. Your Dublin/)]);
+});
+
+test('still tells you on the page when notifications are refused', async ({ page, feed }) => {
+  await notifications(page, 'denied');
+  await openLeave(page);
+  await remind(page).first().click();
+  await expect(page.locator('#reminder')).toContainText('Keep this page open and on the screen');
+  await pass(page, feed, 10);
+  await expect(page.locator('#notice')).toBeVisible();
+  expect(await page.evaluate(() => window.sent)).toEqual([]);
+});
+
+test('says when the train you chose is no longer listed', async ({ page, feed }) => {
+  await openLeave(page);
+  await remind(page).first().click();
+  feed.without = 'DUBL';
+  await pass(page, feed, 1);
+  await pass(page, feed, 3);
+  await expect(page.locator('#notice')).toContainText('BART no longer lists the one you chose');
+  await page.getByRole('button', { name: 'Clear the reminder' }).click();
+  await expect(page.locator('#reminder')).toBeHidden();
+});
+
+test('a reminder can be canceled, and a longer walk moves it', async ({ page }) => {
+  await openLeave(page);
+  await remind(page).first().click();
+  await page.selectOption('#walk', '12');
+  await expect(page.locator('#reminder')).toContainText('Leave in 5 min');
+  await page.getByRole('button', { name: 'Cancel the reminder', exact: true }).click();
+  await expect(page.locator('#reminder')).toBeHidden();
+  await expect(remind(page).first()).toBeVisible();
+  await reopen(page);
+  await expect(page.locator('#reminder')).toBeHidden();
+  await expect(page.locator('#walk')).toHaveValue('12');
+  await expect(page.locator('#leaveTo')).toHaveValue('DUBL');
+});
+
+test('shows an example of the message', async ({ page }) => {
+  await openLeave(page);
+  await page.click('text=See an example');
+  await expect(page.locator('#notice')).toContainText('Example');
+  await expect(page.locator('#notice')).toContainText('Leave now for Embarcadero');
+});
+
 test('fits the screen', async ({ page }) => {
   await open(page);
   await page.selectOption('#station', 'EMBR');
-  for (const tab of ['#tabBoard', '#tabRide']) {
+  for (const tab of ['#tabBoard', '#tabRide', '#tabLeave']) {
     await page.click(tab);
+    if (tab === '#tabLeave') { await page.selectOption('#leaveTo', 'DUBL'); await remind(page).first().click(); }
     const wide = await page.evaluate(() => [...document.querySelectorAll('#side, #side *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length);
     expect(wide).toBe(0);
   }
@@ -190,6 +289,9 @@ test('the guide names buttons as they are on the map', async ({ page }) => {
   await open(page);
   await page.selectOption('#station', 'EMBR');
   await expect(board(page).locator('li').first()).toBeVisible();
+  await page.click('#tabLeave');
+  await page.selectOption('#leaveTo', 'DUBL');
+  await expect(remind(page).first()).toBeVisible();
   const { named, missing } = await page.evaluate(() => {
     const buttons = new Set([...document.querySelectorAll('#side button')].map(b => b.textContent.trim()));
     const named = [...document.querySelectorAll('#help .ui')].map(b => b.textContent);

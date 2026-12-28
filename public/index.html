@@ -26,15 +26,21 @@
   <div id="pickRow"><select id="station"><option value="">Choose a station</option></select>
   <button id="clear" aria-label="Clear the station" hidden>×</button></div>
   <p id="where" role="status" hidden></p>
-  <p id="hint">See its departures, or how far you can ride back and still catch your train home. <button id="helpLink" type="button">How it works</button></p>
+  <p id="hint">See its departures, how far you can ride back and still catch your train home, or when to leave for your train. <button id="helpLink" type="button">How it works</button></p>
+  <div id="reminder" hidden></div>
   <div id="tabs" role="tablist" hidden>
     <button role="tab" id="tabBoard" aria-controls="board">Departures</button>
     <button role="tab" id="tabRide" aria-controls="ride">Ride back</button>
+    <button role="tab" id="tabLeave" aria-controls="leave">Time to leave</button>
   </div>
   <div id="board" role="tabpanel" aria-labelledby="tabBoard"></div>
   <div id="ride" role="tabpanel" aria-labelledby="tabRide" hidden>
     <label id="wayhome">Way home<select id="home"></select></label>
     <div id="advice"></div>
+  </div>
+  <div id="leave" role="tabpanel" aria-labelledby="tabLeave" hidden>
+    <div id="trip"><label>Going to<select id="leaveTo"></select></label><label>Your walk<select id="walk"></select></label></div>
+    <div id="leaveTrains"></div>
   </div>
 </section>
 <section id="train" class="card" hidden aria-live="polite"></section>
@@ -48,6 +54,12 @@
   <div id="key" aria-label="Where solid and white-centered trains are headed"></div>
 </section>
 </aside>
+
+<div id="notice" role="alert" hidden>
+  <img src="icons/icon-192.png" alt="" width="40" height="40">
+  <div><small id="noticeTag"></small><b id="noticeTitle"></b><span id="noticeBody"></span></div>
+  <button id="noticeClose" type="button" aria-label="Close the message">×</button>
+</div>
 
 <div id="zoom">
   <button id="in" aria-label="Zoom in">+</button>
@@ -99,6 +111,12 @@
       <p>Trains can speed up or fall behind, so check again before you get off.</p>
     </section>
     <section>
+      <h3>Know when to leave</h3>
+      <p>Choose your station and open <b class="ui">Time to leave</b>. Choose where you're going and how long your walk to the station is, then press <b class="ui">Remind me</b> beside a train. When it's time, a message says to leave.</p>
+      <p>The reminder follows that train, so if it runs late, you're told later. It leaves you 1 to 2 minutes to spare. If BART stops listing the train, you're told that too.</p>
+      <p>Keep the map open while you wait. On a phone, keep it on the screen, because the reminder can't reach you when the map is closed.</p>
+    </section>
+    <section>
       <h3>Show only your line</h3>
       <p>Open the list that says how many trains are running. Tap a line to hide it, or press <b class="ui">Only</b> to hide all the others. The numbers count the trains in each direction.</p>
     </section>
@@ -113,7 +131,7 @@
     </section>
     <section>
       <h3>Your location and choices</h3>
-      <p>Your location is used only on your device, to find the nearest station. Your station, line home and other choices are saved on your device too. There is no sign-in and no visitor tracking.</p>
+      <p>Your location is used only on your device, to find the nearest station. Your station, line home, walking time, reminder and other choices are saved on your device too. There is no sign-in and no visitor tracking.</p>
     </section>
     <section>
       <h3>Keep it on your phone</h3>
@@ -129,6 +147,8 @@
 <script src="trains.js"></script>
 <script src="rideback.js"></script>
 <script src="rideview.js"></script>
+<script src="leave.js"></script>
+<script src="leaveview.js"></script>
 <script src="map.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>

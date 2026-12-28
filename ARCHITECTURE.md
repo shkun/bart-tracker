@@ -49,6 +49,8 @@ There is no database, no user accounts and no visitor tracking. Visitors' choice
 | `trains.js` | Works out where every train is. It doesn't touch the page, so Node can test it. |
 | `rideback.js` | Works out where you can change to your train home. It doesn't touch the page either. |
 | `rideview.js` | Shows the Ride back section. |
+| `leave.js` | Works out when to leave for a train, and follows that train. It doesn't touch the page either. |
+| `leaveview.js` | Shows the Time to leave section, the reminder that is waiting and the message. |
 | `map.js` | Draws the base map, lines, stations, labels and trains (`window.BartMap`). |
 | `config.js` | The feed's address (`window.BART_FEED`). |
 | `app.js` | Gets departures, runs the animation and handles the panel. |
@@ -59,7 +61,7 @@ There is no database, no user accounts and no visitor tracking. Visitors' choice
 
 BART doesn't publish train GPS, only whole minutes until each train reaches each station. The rest is worked out in `trains.js`:
 
-1. `app.js` reads the feed every 20 seconds while the page is visible. On `https` it reads `BART_FEED`; on `http` it reads `api/etd` from the local `server.js`.
+1. `app.js` reads the feed every 20 seconds while the page is visible or a Time to leave reminder is waiting. On `https` it reads `BART_FEED`; on `http` it reads `api/etd` from the local `server.js`.
 2. `parseEtd` turns the answer into a list of departures for each station.
 3. `fromBoards` joins up entries that belong to one train. It subtracts the timetable's running time from each entry, so entries for the same train give about the same start time.
 4. `merge` matches these trains with the ones already on the map, so each keeps its identity and glides instead of jumping.
@@ -78,13 +80,25 @@ Coordinates in `schedule.js` are metres from a point in the middle of the Bay. T
 
 BART's whole minutes make every arrival a window with an earliest and a latest time. `rideback.js` narrows the windows as new answers come in. A change is "safe" if it works even when the train out is as late, and the train home as early, as the windows allow. It needs 1 minute, or 2 where the directions aren't known to share a platform. The stations that share one are listed in `SHARED`; that list comes from Wikipedia and nycsubway.org, not from BART.
 
+### Time to leave
+
+A rider picks a station, a destination, a walking time and one train. The reminder is for that train, so it moves when BART's times do.
+
+- **When:** `leave.js` takes the earliest time the train can arrive (from the windows in `rideback.js`), less the walk, less 1 minute. As BART rounds to whole minutes, that leaves 1 to 2 minutes to spare.
+- **Which train:** `rideback.js` numbers the trains it follows. After a reload the numbers start again, so the reminder takes the train on the same route that is due within 5 minutes of the time it had.
+- **If the train disappears:** once BART has left it out for a minute, the rider is told that it may be canceled. In the last minute before it is due, a missing train is taken to have arrived.
+- **If live data stops:** the reminder keeps its last known time, and the message says so.
+- **How the message arrives:** on the page, and also as a browser notification where that is allowed. The page has to be open. While a reminder is waiting, a page in the background keeps reading the feed every 20 seconds, though browsers may slow that down to about once a minute.
+
+Nothing is sent to the server. Reaching a closed phone needs web push, which isn't built; see [Known gaps](#known-gaps).
+
 ### How it works, the riders' guide
 
 The "?" button opens a `<dialog>` whose text is written in `index.html`; `app.js` only opens and closes it. Update the text when what riders see changes, including the "Safe" and "Tight" rules, the 20 seconds between updates and what is saved on the device. Button names in `<b class="ui">` must match the real ones, and a screen test checks that. Nothing checks the rest.
 
 ### Saved in the browser
 
-`station`, `tab`, `hiddenLines`, `linesFolded`, `stopFolded`, `departuresTo`, `wayHome` and `wayHomes`. Location is used in the page to find the nearest station and is not sent or saved. The chosen station is saved.
+`station`, `tab`, `hiddenLines`, `linesFolded`, `stopFolded`, `departuresTo`, `wayHome`, `wayHomes`, `leave` (destination and walking time for each station) and `reminder` (removed once the train has gone or the rider cancels). Location is used in the page to find the nearest station and is not sent or saved. The chosen station is saved.
 
 ## The local server (`server.js`)
 
@@ -193,7 +207,7 @@ The job keeps the line shapes it already has. If BART changes a route's shape wi
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Train positions, Ride back, the feed and its deploy script, with a stand-in for Google Cloud |
+| `npm test` | Train positions, Ride back, Time to leave, the feed and its deploy script, with a stand-in for Google Cloud |
 | `npm run test:timetable` | The timetable update and its checks |
 | `npm run test:screen` | The page in real browsers, with recorded departures from `tools/screen/departures.json` |
 
@@ -223,5 +237,6 @@ The timetable job refuses these on purpose, because the map has to change too:
 
 ## Known gaps
 
+- Time to leave reaches riders only while the map is open. For a closed phone it needs web push: a service worker, a key pair, and a feed that stores the phone's push address with the reminder and wakes itself up to check it. An iPhone also needs the map on its Home Screen.
 - The scripts that made `bay.pmtiles`, `dem/` and `places.js` are not in this repository. Updating streets, hills or place names means building those files again from Overture Maps and Terrain Tiles.
 - The `start-this-ride` branch keeps an earlier Ride back that could follow a trip as you took it. It is kept on purpose, so don't delete it.

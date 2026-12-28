@@ -1,6 +1,6 @@
 // Fetches live departures, runs the animation and handles the panel.
 (function () {
-  const M = window.BartMap, S = window.SCHEDULE, model = window.Trains.create(S);
+  const M = window.BartMap, S = window.SCHEDULE, model = window.Trains.create(S), R = window.RideBack.create(S, model);
   const $ = id => document.getElementById(id);
   const NAMES = { YELLOW: 'Yellow', ORANGE: 'Orange', GREEN: 'Green', RED: 'Red', BLUE: 'Blue', GREY: 'Airport connector' };
   // The public site is on https and reads the shared feed in config.js. Run locally, server.js answers.
@@ -15,8 +15,9 @@
 
   let hidden = new Set(), trains = [], boards = null, liveAt = 0, tried = false;
   const pick = { train: null, station: null };
-  let tab = 'board', view; // the station card's section, and the ride back one
-  try { if (localStorage.getItem('tab') === 'ride') tab = 'ride'; } catch { /* no storage */ }
+  const TABS = { board: 'tabBoard', ride: 'tabRide', leave: 'tabLeave' }; // the station card's sections and their buttons
+  let tab = 'board', view, leave; // the open one, and what shows Ride back and Time to leave
+  try { const t = localStorage.getItem('tab'); if (t in TABS) tab = t; } catch { /* no storage */ }
   let shown = [];
   try { hidden = new Set(JSON.parse(localStorage.getItem('hiddenLines')) || []); } catch { /* no storage */ }
   M.setHidden(hidden);
@@ -34,7 +35,8 @@
       const j = await get(FEED);
       const now = Date.now(), t = now - (j.ageMs || 0);
       boards = model.parseEtd(j);
-      view.update(boards, t);
+      R.update(boards, t);
+      leave.update(now);
       const was = isLive() ? trains.filter(x => x.source === 'live') : [];
       liveAt = t;
       trains = model.merge(was, model.fromBoards(boards, t), now);
@@ -155,11 +157,10 @@
     tab = next;
     try { localStorage.setItem('tab', tab); } catch { /* no storage */ }
     panel();
-    if (focus) $(tab === 'ride' ? 'tabRide' : 'tabBoard').focus();
+    if (focus) $(TABS[tab]).focus();
   }
-  $('tabBoard').onclick = () => setTab('board');
-  $('tabRide').onclick = () => setTab('ride');
-  $('tabs').onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setTab(tab === 'ride' ? 'board' : 'ride', true); };
+  for (const t in TABS) $(TABS[t]).onclick = () => setTab(t);
+  $('tabs').onkeydown = e => { const all = Object.keys(TABS), by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) setTab(all[(all.indexOf(tab) + by + all.length) % all.length], true); };
 
   // Estimated speed now: how far the train moves in the next second.
   function speed(t, now) {
@@ -223,12 +224,11 @@
     const id = pick.station;
     $('station').value = id || '';
     $('clear').hidden = !id;
-    $('stopName').textContent = id && isFolded('stopFolded') ? label(id) : 'Station';
+    leave.draw(id, id && tab === 'leave', now, live);
+    $('stopName').textContent = isFolded('stopFolded') && (leave.headline() || (id && label(id))) || 'Station';
     $('hint').hidden = !!id;
     $('tabs').hidden = !id;
-    $('ride').hidden = !id || tab !== 'ride';
-    $('board').hidden = !id || tab === 'ride';
-    for (const [b, on] of [['tabBoard', tab !== 'ride'], ['tabRide', tab === 'ride']]) { $(b).setAttribute('aria-selected', on); $(b).tabIndex = on ? 0 : -1; }
+    for (const t in TABS) { const on = t === tab, b = $(TABS[t]); $(t).hidden = !id || !on; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
     if (!$('ride').hidden) view.draw(id, now, live);
     if ($('board').hidden) return;
     const onBoard = live && boards[id] && boards[id].length;
@@ -291,13 +291,15 @@
   help.onclick = e => { if (e.target === help) help.close(); }; // outside the text
   help.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); }; // closes the guide, and leaves the station alone
 
-  view = window.RideView.create(S, model, { el, bubble, label, NAMES, ENDS });
-  view.onChange(panel);
+  view = window.RideView.create(S, R, { el, bubble, label, NAMES, ENDS });
+  leave = window.LeaveView.create(S, model, R, { el, bubble, label, clock });
+  view.onChange(panel); leave.onChange(panel);
   panel();
   if (pick.station) M.goTo(pick.station, { animate: false });
   else if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
   requestAnimationFrame(frame);
-  poll(); setInterval(() => { if (!document.hidden) poll(); }, POLL);
+  // A page nobody is looking at doesn't ask, unless it has to say when to leave.
+  poll(); setInterval(() => { if (!document.hidden || leave.waiting()) poll(); }, POLL);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
   setInterval(panel, 2000);
 })();

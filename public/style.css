@@ -71,9 +71,9 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
 #stop select{width:100%;height:44px;padding:0 10px;background:var(--raised);border:1px solid var(--rule);border-radius:12px;color:var(--ink);font-size:16px;cursor:pointer}
 #clear{flex:none;width:44px;height:44px;margin-right:-10px;font-size:22px;cursor:pointer}
 #pickRow{margin-top:2px}
-#stop>:is(#where,#hint,#tabs,#board,#ride){grid-column:1/-1}
-#tabs{display:grid;grid-template-columns:1fr 1fr;margin-top:10px;padding:3px;background:var(--rule);border-radius:12px}
-#tabs button{min-height:36px;padding:0 12px;border-radius:9px;font-size:14px;font-weight:600;color:var(--soft);cursor:pointer}
+#stop>:is(#where,#hint,#reminder,#tabs,#board,#ride,#leave){grid-column:1/-1}
+#tabs{display:grid;grid-template-columns:repeat(3,auto);margin-top:10px;padding:3px;background:var(--rule);border-radius:12px}
+#tabs button{min-height:36px;padding:0 6px;border-radius:9px;font-size:14px;font-weight:600;color:var(--soft);cursor:pointer}
 #tabs button[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:0 1px 2px #0002}
 #board li .solo{margin-left:auto}
 #board li .solo+span{min-width:52px;text-align:right}
@@ -81,6 +81,24 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
 #board .boardHead p{margin:0!important}
 .boardHead .solo{flex:none}
 #wayhome:not([hidden]){display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px;margin-top:12px;font-size:14px;font-weight:500;color:var(--soft)}
+#trip{display:grid;grid-template-columns:1fr 104px;gap:10px;margin-top:10px;font-size:14px;font-weight:500;color:var(--soft)}
+#trip select{margin-top:2px}
+#leaveTrains ol{margin-top:10px}
+#leaveTrains li{align-items:center}
+#leaveTrains li small{display:inline-block;margin-left:25px}
+#leaveTrains li .solo{flex:none;min-height:36px;border-radius:18px;padding:0 14px}
+.link{font-weight:500;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#reminder{margin-top:10px;padding:10px 14px 12px;background:var(--raised);border:2px solid var(--ink);border-radius:14px}
+#reminder h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0;font:700 26px/1.15 "Barlow Condensed",Barlow,sans-serif}
+#reminder .train{white-space:normal}
+#reminder .keep{font-size:14px!important}
+#notice{position:fixed;z-index:3;top:calc(12px + var(--top));left:50%;transform:translateX(-50%);width:min(420px,100vw - 24px);display:grid;grid-template-columns:40px 1fr 44px;gap:12px;align-items:start;padding:12px 4px 14px 14px;background:var(--raised);border:1px solid var(--hair);border-radius:20px;box-shadow:var(--shadow)}
+#notice img{border-radius:10px}
+#notice :is(small,b,span){display:block}
+#notice small{color:var(--soft);font-size:13px;line-height:1.2}
+#notice b{font-size:17px;font-weight:600;line-height:1.3}
+#notice span{font-size:15px}
+#noticeClose{width:44px;height:44px;margin-top:-6px;font-size:22px;cursor:pointer}
 .train{font-weight:600;color:var(--ink);white-space:nowrap}
 .train .dot{margin:0 6px 0 3px}
 .option{margin-top:12px;padding:12px 14px 14px;background:var(--raised);border:1px solid var(--rule);border-radius:14px}

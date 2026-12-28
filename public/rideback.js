@@ -120,7 +120,7 @@
       };
     }
 
-    return { update, plan, homes, behind, arrival, tracks: () => tracks };
+    return { update, plan, homes, behind, arrival, listed, tracks: () => tracks };
   }
 
   const api = { create };
