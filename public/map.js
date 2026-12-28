@@ -330,7 +330,7 @@
 
   const SHORT = { SFIA: 'SFO Airport', OAKL: 'OAK Airport', BERY: 'Berryessa', '12TH': '12th St', '19TH': '19th St', '16TH': '16th St Mission', '24TH': '24th St Mission', CIVC: 'Civic Center', PHIL: 'Pleasant Hill', NCON: 'North Concord', PITT: 'Pittsburg/Bay Point', DUBL: 'Dublin/Pleasanton', WDUB: 'West Dublin', WARM: 'Warm Springs', MONT: 'Montgomery', POWL: 'Powell', SSAN: 'South SF', DBRK: 'Downtown Berkeley', DELN: 'El Cerrito del Norte' };
 
-  const STATION_ZOOM = 11; // how close the map gets to a chosen station: 1 more is twice as close
+  const STATION_ZOOM = 12; // how close the map gets to a chosen station: 1 more is twice as close
 
   window.BartMap = {
     SHORT, map, begin, fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,

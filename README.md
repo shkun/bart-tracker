@@ -16,7 +16,12 @@ To open the map on a phone, connect the phone to the same Wi-Fi as the computer 
 
 It prints the address to open on the phone. If the computer asks whether Node may accept incoming connections, allow it on private networks. Without `--phone`, only the computer itself can open the map.
 
-Tests: `npm test`
+## Tests
+
+- `npm test` checks the train positions, Ride back and the feed. It needs nothing installed.
+- `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
+
+GitHub runs both on every pull request, and again before it publishes the map. If one fails, the map isn't published.
 
 ## How trains are placed
 
