@@ -15,7 +15,7 @@
 
   let hidden = new Set(), trains = [], boards = null, liveAt = 0, tried = false;
   const pick = { train: null, station: null };
-  let tab = 'board', target = null, view; // the ride back section, and the station it says to get off at
+  let tab = 'board', view; // the station card's section, and the ride back one
   try { if (localStorage.getItem('tab') === 'ride') tab = 'ride'; } catch { /* no storage */ }
   let shown = [];
   try { hidden = new Set(JSON.parse(localStorage.getItem('hiddenLines')) || []); } catch { /* no storage */ }
@@ -65,7 +65,7 @@
       const p = M.beside(end ? M.place(t.color, t.stops[n - 2], l.a, 1) : M.place(t.color, l.a, l.b, l.f));
       return { ...p, id: t.id, color: t.color, metres: (t.length || (t.color === 'GREY' ? 2 : 8)) * CAR, t };
     });
-    M.drawTrains(shown, pick.train, pick.station, target);
+    M.drawTrains(shown, pick.train, pick.station);
   }
 
   // ---- panel
@@ -177,7 +177,7 @@
     trainCard(list, now);
     stationCard(now, live);
     $('side').classList.toggle('hasTrain', !!pick.train);
-    $('side').classList.toggle('hasStation', !!pick.station || view.active);
+    $('side').classList.toggle('hasStation', !!pick.station);
   }
   // The same bubble as in the legend: solid towards the start of the line, white in the middle towards the end.
   const bubble = (color, end) => el('i', null, { class: 'dot ' + (end ? 'open' : 'solid'), 'data-c': color });
@@ -213,16 +213,13 @@
     const id = pick.station;
     $('station').value = id || '';
     $('clear').hidden = !id;
-    const going = view.active;
-    $('stop').classList.toggle('going', going); // a ride takes over the card until it ends
-    if (going && isFolded('stopFolded')) fold('stopFolded', false); // its instructions have to stay in view
     $('stopName').textContent = id && isFolded('stopFolded') ? label(id) : 'Station';
-    $('hint').hidden = !!id || going;
-    $('tabs').hidden = !id || going;
-    $('ride').hidden = !going && !(id && tab === 'ride');
-    $('board').hidden = going || !id || tab === 'ride';
+    $('hint').hidden = !!id;
+    $('tabs').hidden = !id;
+    $('ride').hidden = !id || tab !== 'ride';
+    $('board').hidden = !id || tab === 'ride';
     for (const [b, on] of [['tabBoard', tab !== 'ride'], ['tabRide', tab === 'ride']]) { $(b).setAttribute('aria-selected', on); $(b).tabIndex = on ? 0 : -1; }
-    target = $('ride').hidden ? null : view.draw(id, now, live);
+    if (!$('ride').hidden) view.draw(id, now, live);
     if ($('board').hidden) return;
     const onBoard = live && boards[id] && boards[id].length;
     const all = onBoard ? boards[id].map(e => ({ ...e, minutes: e.leaving ? 0 : Math.max(0, Math.round(e.minutes - (now - liveAt) / 60e3)) })) : model.timetableBoard(id, now, 200);
@@ -277,12 +274,8 @@
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) pick.train = null; else pick.station = null; panel(); } });
 
-  view = window.RideView.create(S, model, { el, bubble, label, NAMES, clock, ENDS });
-  view.onChange((moved, from, to) => {
-    panel();
-    if (moved) $('stop').scrollTop = 0;
-    if (to) M.show(from, to);
-  });
+  view = window.RideView.create(S, model, { el, bubble, label, NAMES, ENDS });
+  view.onChange(panel);
   panel();
   if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
   requestAnimationFrame(frame);

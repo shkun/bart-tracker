@@ -271,22 +271,13 @@
   }
 
   function begin() { if (dirty) drawStill(); }
-  function drawTrains(list, selected, station, target) {
+  function drawTrains(list, selected, station) {
     h.setTransform(1, 0, 0, 1, 0, 0);
     h.clearRect(0, 0, live.width, live.height);
     h.drawImage(still, 0, 0);
     h.setTransform(dpr, 0, 0, dpr, 0, 0);
     const ink = pal().ink;
     if (station && at[station]) { const [a, b] = at[station].ends; h.beginPath(); h.arc((a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y) / 2 + width + 8, 0, 7); h.lineWidth = 3; h.strokeStyle = ink; h.stroke(); }
-    if (target && at[target]) {
-      // Where to get off on a ride back.
-      const [a, b] = at[target].ends, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, r = Math.hypot(a.x - b.x, a.y - b.y) / 2 + width + 5; let t = 'Get off at ' + (SHORT[target] || S.stations[target][0]);
-      h.beginPath(); h.arc(x, y, r, 0, 7); h.lineWidth = 7; h.strokeStyle = pal().gap; h.stroke(); h.lineWidth = 4; h.strokeStyle = ink; h.stroke();
-      h.font = '600 14px "Barlow Semi Condensed",sans-serif'; h.textBaseline = 'middle';
-      if (x - r - h.measureText(t).width - 24 < 6) t = 'Get off here';
-      const w = h.measureText(t).width + 16, left = Math.max(6, x - r - w - 8);
-      h.beginPath(); h.roundRect(left, y - 13, w, 26, 13); h.fillStyle = ink; h.fill(); h.fillStyle = pal().gap; h.fillText(t, left + 8, y + 1);
-    }
     // Zoomed out, a train is a small dart. Zoomed in, it is drawn along the track at its real length.
     const z = size();
     for (const t of list) {
@@ -344,11 +335,6 @@
     setHidden: s => { hidden = s; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
     onHover: fn => map.on('mousemove', e => { map.getCanvas().style.cursor = fn(e.point.x, e.point.y) ? 'pointer' : ''; }),
-    // Bring two stations into view, for a ride between them.
-    show(a, b) {
-      const box = new maplibregl.LngLatBounds(stationLL[a], stationLL[a]).extend(stationLL[b]);
-      map.fitBounds(box, { padding: room(), maxZoom: 13 });
-    },
     // The station nearest to a place, with the distance in metres.
     nearest(lng, lat) {
       let best = null;

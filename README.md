@@ -36,7 +36,9 @@ If your train home is a few minutes away, you can ride the other way first and b
 
 You still catch the same train home, so you get home at the same time. If no station is safe, it tells you to stay where you are.
 
-"Safe" means that even if the train out comes as late as BART's whole minutes allow, and your train home as early, you have at least 1 minute to change. "Tight" means that it only works on average. Where the two directions use different platforms, or where that isn't known, the map asks for 2 minutes. Once you start the ride, the map follows both trains and tells you to get off sooner if the timing slips.
+"Safe" means that even if the train out comes as late as BART's whole minutes allow, and your train home as early, you have at least 1 minute to change. "Tight" means that it only works on average. Where the two directions use different platforms, or where that isn't known, the map asks for 2 minutes.
+
+The `start-this-ride` branch keeps the version from December 27, 2026, which could also follow a ride as you took it and say when to get off.
 
 Browsers share location only with secure pages, so "Use my location" shows at http://localhost:5173 but not on a phone over Wi-Fi. Your location stays in the page.
 
@@ -56,7 +58,7 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 - `server.js`: serves the page and passes on BART's departures, asking BART at most every 15 seconds
 - `public/trains.js`: works out train positions
 - `public/rideback.js`: works out how far you can ride back
-- `public/rideview.js`: shows that, and follows the ride
+- `public/rideview.js`: shows that
 - `public/map.js`: draws the map, lines, stations and trains
 - `public/app.js`: fetches data and runs the panel
 - `public/config.js`: the address of the public feed

@@ -120,61 +120,7 @@
       };
     }
 
-    // ---- once you are on your way
-    const find = id => tracks.find(t => t.id === id);
-    const mark = t => ({ id: t.id, key: t.key, T: t.T });
-    // After a reload the ids are new, so look for the train by its time.
-    function again(m) {
-      const t = find(m.id);
-      if (t && t.key === m.key) return t;
-      const near = tracks.filter(x => x.key === m.key && Math.abs(x.T - m.T) < 300e3).sort((a, b) => Math.abs(a.T - m.T) - Math.abs(b.T - m.T));
-      return near[0] || null;
-    }
-    const begin = (home, from, c) => ({ home, from, target: c.station, back: mark(c.back), train: mark(c.train), phase: 'board', note: '' });
-
-    // Moves a ride on and says what to do now. The ride itself is plain data, so it can be saved.
-    function follow(ride, nowMs) {
-      const back = again(ride.back);
-      let train = again(ride.train);
-      if (back) ride.back = mark(back);
-      if (train) ride.train = mark(train);
-      const passed = (t, s) => { const a = t && arrival(t, s); return !a || (!listed(t) && nowMs > a.hi + 45e3); };
-
-      if (ride.phase === 'board' && back && passed(back, ride.from)) ride.phase = 'ride';
-      if (ride.phase === 'ride' && back) {
-        if (passed(back, ride.target)) ride.phase = 'wait';
-        else {
-          const order = behind(ride.home, ride.from);
-          const ahead = order.slice(order.indexOf(ride.target)).filter(s => !passed(back, s)); // farthest first, never beyond the target
-          let all = ahead.map(s => train && change(back, train, s)).filter(Boolean);
-          if (!all.length) {
-            // Your train has gone by every station you could still get off at. Aim for the one after it.
-            const next = comingHome(ride.home, ride.target).find(t => !train || t.id !== train.id);
-            if (next) { train = next; ride.train = mark(next); ride.note = 'missed'; all = ahead.map(s => change(back, next, s)).filter(Boolean); }
-          }
-          const now = all.find(c => c.station === ride.target);
-          let pick = now;
-          if (!now || now.worst < 0) pick = all.find(c => c.worst >= 0) || (now && now.usual >= 0 ? now : all.reduce((m, c) => (!m || c.worst > m.worst ? c : m), null));
-          if (pick && pick.station !== ride.target) { ride.target = pick.station; if (ride.note !== 'missed') ride.note = 'sooner'; }
-        }
-      }
-      if (ride.phase === 'wait' && train && passed(train, ride.target)) ride.phase = 'done';
-      return {
-        phase: ride.phase, target: ride.target, note: ride.note, back, train,
-        board: back && ride.phase === 'board' ? { ...arrival(back, ride.from), here: here(back, ride.from) } : null,
-        change: back && train && ride.phase !== 'wait' && ride.phase !== 'done' ? change(back, train, ride.target) : null,
-        on: train ? { ...arrival(train, ride.target), here: here(train, ride.target) } : null,
-      };
-    }
-    const off = ride => { ride.phase = 'wait'; };
-    // You did not get on: wait for the next one where you are.
-    function missed(ride) {
-      const next = comingHome(ride.home, ride.target).find(t => t.id !== ride.train.id);
-      if (next) { ride.train = mark(next); ride.phase = 'wait'; ride.note = ''; }
-      return !!next;
-    }
-
-    return { update, plan, homes, behind, begin, follow, off, missed, arrival, tracks: () => tracks };
+    return { update, plan, homes, behind, arrival, tracks: () => tracks };
   }
 
   const api = { create };
