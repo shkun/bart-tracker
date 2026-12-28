@@ -52,7 +52,7 @@ Browsers share location only with secure pages, so "Use my location" shows at ht
 
 ## Time to leave
 
-Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. The list shows when to leave for each direct train. Press "Remind me" beside one and a message tells you when to go. If the train runs late, so does the message, and if BART stops listing the train, you're told.
+Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. It shows when to leave for the next direct train you can catch. Press "Remind me" and a message tells you when to go. If that train runs late, so does the message. If it's canceled or you can't catch it any more, the reminder moves to the next one. You can also choose a later train, and the reminder then stays with it.
 
 The page has to stay open, and on a phone it has to stay on the screen. Where the browser allows notifications, the message also shows as one of those. Browsers allow them only on secure pages, so not on a phone over Wi-Fi. "See an example" shows the message right away.
 

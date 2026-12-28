@@ -51,6 +51,8 @@ test('follows its own train when that one runs late, and speaks once', () => {
   assert.equal((r.leave - T0) / min, 17 - 8 - 1);
   assert.equal(L.news(r, T0 + 7.9 * min), null);
   assert.equal(L.news(r, T0 + 8 * min), 'leave');
+  assert.equal(L.news(r, T0 + 10.5 * min, true), 'late'); // here by 18, and the walk is 8
+  assert.equal(L.news(r, T0 + 10.5 * min, false), null);
   assert.equal(L.news({ ...r, told: 'leave' }, T0 + 9 * min), null);
 });
 
@@ -86,6 +88,38 @@ test('a train that leaves the board as it arrives is not called canceled', () =>
   for (const t of [4.2, 5.5]) { poll(t, []); r = L.follow(r, T0 + t * min); }
   assert.equal(r.gone, false);
   assert.equal(L.over(r, T0 + 6.1 * min), true);
+});
+
+test('a reminder for the next train moves on when that one is gone', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(15), train(30)]);
+  const [first] = options(0, 8), chosen = L.remind(first, 'B', 'C', 8);
+  const after = r => { for (const t of [1, 2.1]) { poll(t, [train(30 - t, t)]); r = L.advance(L.follow(r, T0 + t * min), T0 + t * min); } return r; };
+  const r = after(L.remind(first, 'B', 'C', 8, true));
+  assert.equal((r.leave - T0) / min, 29 - 8 - 1);
+  assert.equal(r.moved, 'gone');
+  assert.equal(r.next, true);
+  assert.equal(L.news(r, T0 + 2.1 * min), null);
+  const other = setup(); // one the rider chose stays, and they are told
+  other.poll(0, [train(15), train(30)]);
+  let mine = other.L.remind(other.options(0, 8)[0], 'B', 'C', 8);
+  for (const t of [1, 2.1]) { other.poll(t, [train(30 - t, t)]); mine = other.L.advance(other.L.follow(mine, T0 + t * min), T0 + t * min); }
+  assert.equal(mine.gone, true);
+  assert.equal(chosen.next, false);
+});
+
+test('it also moves on when you can no longer catch the train, or can catch a sooner one', () => {
+  const { L, poll, options } = setup();
+  poll(0, [train(8), train(15), train(30)]);
+  const r = L.remind(options(0, 8)[1], 'B', 'C', 8, true);
+  const slow = L.advance(L.walking(r, 20), T0);
+  assert.deepEqual([(slow.hi - T0) / min, slow.moved], [30, 'missed']);
+  assert.equal(L.advance(r, T0).id, r.id);
+  poll(1, [train(11, 1), train(14, 1), train(29, 1)]); // the first is now 4 minutes later
+  const soon = L.advance(L.follow(r, T0 + min), T0 + min);
+  assert.deepEqual([(soon.hi - T0) / min, soon.moved], [12, 'sooner']);
+  // Not once you are on your way.
+  assert.equal(L.advance({ ...r, told: 'leave' }, T0 + 20 * min).id, r.id);
 });
 
 test('a longer walk means leaving earlier', () => {

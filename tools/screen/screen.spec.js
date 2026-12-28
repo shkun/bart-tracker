@@ -17,7 +17,7 @@ const cutOff = (error, site) => error.replace('http: /', 'http://').startsWith(`
 
 const test = base.extend({
   // What the feed answers. A test can take a destination out, let minutes pass, give another answer, or turn the feed off.
-  feed: async ({}, use) => use({ off: false, without: null, later: 0, root: null, asked: [] }),
+  feed: async ({}, use) => use({ off: false, without: null, later: 0, drop: null, root: null, asked: [] }),
   page: async ({ page, feed, baseURL }, use) => {
     const errors = [], outside = [];
     page.on('pageerror', e => { if (!cutOff(String(e), baseURL)) errors.push(String(e)); });
@@ -34,7 +34,8 @@ function answer(route, feed) {
   feed.asked.push(route.request().url());
   if (feed.off) return route.fulfill({ status: 503, json: { error: 'off' }, headers: { 'Access-Control-Allow-Origin': '*' } });
   if (feed.root) return route.fulfill({ json: { ageMs: 0, root: feed.root }, headers: { 'Access-Control-Allow-Origin': '*' } });
-  const station = RECORDED.root.station.map(s => ({ ...s, etd: s.etd.filter(e => e.abbreviation !== feed.without).map(e => (feed.later ? { ...e, estimate: e.estimate.map(m => ({ ...m, minutes: String((+m.minutes || 0) - feed.later) })).filter(m => m.minutes > 0) } : e)) }));
+  const dropped = (e, m) => feed.drop && e.abbreviation === feed.drop.dest && !(m.minutes > feed.drop.within);
+  const station = RECORDED.root.station.map(s => ({ ...s, etd: s.etd.filter(e => e.abbreviation !== feed.without).map(e => (feed.later ? { ...e, estimate: e.estimate.filter(m => !dropped(e, m)).map(m => ({ ...m, minutes: String((+m.minutes || 0) - feed.later) })).filter(m => m.minutes > 0) } : e)) }));
   return route.fulfill({ json: { ageMs: 0, root: { station } }, headers: { 'Access-Control-Allow-Origin': '*' } });
 }
 
@@ -205,7 +206,8 @@ test('reminds you when to leave for the train you chose', async ({ page, feed })
   await openLeave(page);
   // Dublin trains are 1, 19 and 38 minutes away. A later one is only listed at stations before this one so far.
   await expect(page.locator('#leaveTrains')).toContainText('One train leaves before you can get there.');
-  await expect(page.locator('#leaveTrains li')).toHaveText([/Leave in 9 min, train in 1[89] min/, /Leave in 28 min, train in 3[78] min/, /Leave in 4\d min/]);
+  await expect(page.locator('#leaveTrains .next')).toContainText(/Next train you can catchLeave in 9 minDublin\/Pleasanton reaches Embarcadero in 1[89] min/);
+  await expect(page.locator('#leaveTrains li')).toHaveText([/Leave in 28 min, train in 3[78] min/, /Leave in 4\d min/]);
   await remind(page).first().click();
   await expect(page.locator('#reminder')).toContainText('Leave in 9 min');
   await expect(page.locator('#leaveTrains li').first().getByRole('button')).toHaveText('Reminder set');
@@ -247,7 +249,8 @@ test('still tells you on the page when notifications are refused', async ({ page
 
 test('says when the train you chose is no longer listed', async ({ page, feed }) => {
   await openLeave(page);
-  await remind(page).first().click();
+  await remind(page).nth(1).click(); // a later train, chosen by hand
+  await expect(page.locator('#reminder')).toContainText('Leave in 28 min');
   feed.without = 'DUBL';
   await pass(page, feed, 1);
   await pass(page, feed, 3);
@@ -269,6 +272,17 @@ test('uses the last known time, and says so, when BART only repeats an old answe
   await expect(page.locator('#notice')).toContainText('Leave now for Embarcadero');
   await expect(page.locator('#notice')).toContainText("gets there in about 9 min. Your walk is 8 min. BART's live times are unavailable");
   await expect(page.locator('#leaveTrains')).toContainText("isn't available right now");
+});
+
+test('a reminder for the next train moves to the one after it when that is canceled', async ({ page, feed }) => {
+  await openLeave(page);
+  await remind(page).first().click();
+  feed.drop = { dest: 'DUBL', within: 25 };
+  await pass(page, feed, 1);
+  await pass(page, feed, 3);
+  await expect(page.locator('#reminder')).toContainText('Leave in 25 min');
+  await expect(page.locator('#reminder')).toContainText('The one before may be canceled');
+  await expect(page.locator('#notice')).toBeHidden();
 });
 
 test('a reminder can be canceled, and a longer walk moves it', async ({ page }) => {

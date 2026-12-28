@@ -1,7 +1,8 @@
 // "Time to leave": when to set off on foot to catch a train. No DOM here, so tests can load it in Node.
 //
 // It counts from the earliest the train can reach the station, given that BART rounds to whole minutes, and
-// leaves a minute to spare. A reminder is for one train. It follows that train as BART's times change.
+// leaves a minute to spare. A reminder follows its train as BART's times change. One for the next train you can catch
+// (`next`) also moves on to another train when that is no longer the one.
 (function (root) {
   const SPARE = 60e3;
   const SAME = 300e3;  // after a reload: a train this close to the expected time, on the same route, is the same one
@@ -19,6 +20,7 @@
       return [...out];
     }
     const leaveAt = (lo, walk) => lo - walk * 60e3 - SPARE;
+    const tooLate = (hi, walk, nowMs) => hi - walk * 60e3 < nowMs;
 
     // Trains that go straight there, soonest first. `can` is 'wait' when there is time for a reminder, 'now' when you
     // could still make it by leaving right away, and 'no' when it goes before you can get there.
@@ -28,15 +30,15 @@
         const at = R.listed(t) && t.color !== 'GREY' && R.arrival(t, station);
         if (!at || t.stops.indexOf(index[t.color][to] ?? -1) <= t.stops.indexOf(index[t.color][station])) continue;
         const leave = leaveAt(at.lo, walk);
-        out.push({ train: t, at, leave, can: leave > nowMs + 30e3 ? 'wait' : at.hi - walk * 60e3 >= nowMs ? 'now' : 'no' });
+        out.push({ train: t, at, leave, can: leave > nowMs + 30e3 ? 'wait' : tooLate(at.hi, walk, nowMs) ? 'no' : 'now' });
       }
       return out.sort((a, b) => a.at.mid - b.at.mid);
     }
 
     // A reminder is plain data, so that it can be saved.
-    function remind(option, station, to, walk) {
+    function remind(option, station, to, walk, next = false) {
       const { train: t, at, leave } = option;
-      return { station, to, walk, id: t.id, key: t.key, color: t.color, end: t.stops[1] > t.stops[0] ? 1 : 0, dest: t.dest, destName: t.destName, lo: at.lo, hi: at.hi, mid: at.mid, leave, told: false, missing: null, gone: false };
+      return { station, to, walk, next, id: t.id, key: t.key, color: t.color, end: t.stops[1] > t.stops[0] ? 1 : 0, dest: t.dest, destName: t.destName, lo: at.lo, hi: at.hi, mid: at.mid, leave, told: false, missing: null, gone: false };
     }
     const walking = (r, walk) => ({ ...r, walk, leave: leaveAt(r.lo, walk) });
 
@@ -46,29 +48,41 @@
       const same = R.tracks().filter(t => R.listed(t) && t.key === r.key);
       const near = t => { const a = R.arrival(t, r.station); return a ? Math.abs(a.mid - r.mid) : Infinity; };
       const t = same.find(x => x.id === r.id) || same.filter(x => near(x) < SAME).sort((a, b) => near(a) - near(b))[0];
-      if (t) {
-        const at = R.arrival(t, r.station);
-        return at && { ...r, id: t.id, lo: at.lo, hi: at.hi, mid: at.mid, leave: leaveAt(at.lo, r.walk), missing: null };
-      }
-      if (nowMs > r.lo - 60e3) return r; // about to be there, so it may just have gone
+      const at = t && R.arrival(t, r.station);
+      if (at) return { ...r, id: t.id, lo: at.lo, hi: at.hi, mid: at.mid, leave: leaveAt(at.lo, r.walk), missing: null };
+      if (nowMs > r.lo - 60e3) return t ? null : r; // it has been there, or it was about to be and may just have gone
       const missing = r.missing ?? nowMs;
       return { ...r, missing, gone: nowMs - missing >= GONE };
     }
+    // For the next train you can catch: is it still this one? `moved` says why it isn't: the train is gone, you can no
+    // longer catch it, or a sooner one is late enough to catch. Once you have been told to leave, it stays.
+    function advance(r, nowMs) {
+      if (!r.next || r.told) return r;
+      const lost = r.gone ? 'gone' : tooLate(r.hi, r.walk, nowMs) ? 'missed' : null;
+      const o = trains(r.station, r.to, r.walk, nowMs).find(x => x.can === 'wait' && x.train.id !== r.id && (lost || x.at.mid < r.mid));
+      return o ? { ...remind(o, r.station, r.to, r.walk, true), moved: lost || 'sooner' } : r;
+    }
     const over = (r, nowMs) => nowMs > r.hi + 60e3;
 
-    // What to tell the rider now, if anything: 'leave' once, and 'gone' once if BART stops listing the train.
-    const news = (r, nowMs) => (r.gone ? (r.told === 'gone' ? null : 'gone') : !r.told && nowMs >= r.leave ? 'leave' : null);
+    // What to tell the rider now, if anything, each once: 'leave', 'late' if it is too late for that (the page was closed,
+    // or the train sped up), and 'gone' if BART stops listing the train.
+    function news(r, nowMs, live) {
+      if (r.gone) return r.told === 'gone' ? null : 'gone';
+      if (r.told || nowMs < r.leave) return null;
+      return !tooLate(r.hi, r.walk, nowMs) ? 'leave' : live ? 'late' : null; // without live times there may be a newer one
+    }
 
     // names: { station, train }. live: whether BART's times are recent.
     function message(r, what, nowMs, live, names) {
       if (what === 'gone') return { title: `Check your train to ${names.train}`, body: `BART no longer lists the one you chose at ${names.station}. It may be canceled.` };
+      if (what === 'late') return { title: `Too late for your ${names.train} train`, body: `It gets to ${names.station} before you can walk there. Open the map to choose another.` };
       const m = Math.max(1, Math.round((r.mid - nowMs) / 60e3));
       return {
         title: `Leave now for ${names.station}`,
         body: `Your ${names.train} train gets there in about ${m} min. Your walk is ${r.walk} min.` + (live ? '' : " BART's live times are unavailable, so this is from its last ones."),
       };
     }
-    return { reach, trains, remind, walking, follow, over, news, message };
+    return { reach, trains, remind, walking, follow, advance, over, news, message };
   }
 
   const api = { create };
