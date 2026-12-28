@@ -107,7 +107,8 @@
   lineButtons();
 
   // Each section folds away to one line of the same width, for a clear view of the map.
-  const FOLDS = { linesFolded: ['fold', 'the lines'], stopFolded: ['foldStop', 'the station'] };
+  // The lines start folded, the station open. After that, each opens the way it was left.
+  const FOLDS = { linesFolded: ['fold', 'the lines', true], stopFolded: ['foldStop', 'the station', false] };
   const isFolded = key => $('side').classList.contains(key);
   function fold(key, on) {
     const [id, what] = FOLDS[key];
@@ -115,18 +116,28 @@
     $(id).setAttribute('aria-expanded', !on);
     $(id).title = (on ? 'Show ' : 'Hide ') + what;
     $(id).setAttribute('aria-label', $(id).title);
-    try { localStorage.setItem(key, on ? '1' : ''); } catch { /* no storage */ }
   }
   for (const key in FOLDS) {
-    let on = false;
-    try { on = !!localStorage.getItem(key); } catch { /* no storage */ }
-    fold(key, on);
-    $(FOLDS[key][0]).onclick = () => { fold(key, !isFolded(key)); panel(); };
+    let saved = null;
+    try { saved = localStorage.getItem(key); } catch { /* no storage */ }
+    fold(key, saved ? saved === '1' : FOLDS[key][2]);
+    $(FOLDS[key][0]).onclick = () => {
+      fold(key, !isFolded(key)); panel();
+      try { localStorage.setItem(key, isFolded(key) ? '1' : '0'); } catch { /* no storage */ }
+    };
   }
 
   for (const id of Object.keys(S.stations).sort((a, b) => label(a).localeCompare(label(b), 'en', { numeric: true }))) $('station').append(el('option', label(id), { value: id }));
-  $('station').onchange = e => { pick.station = e.target.value || null; where(''); panel(); };
-  $('clear').onclick = () => { pick.station = null; where(''); panel(); $('station').focus(); };
+  // The station is remembered on this device, and the map moves to it.
+  try { const id = localStorage.getItem('station'); if (id in S.stations) pick.station = id; } catch { /* no storage */ }
+  function setStation(id) {
+    pick.station = id;
+    try { localStorage.setItem('station', id || ''); } catch { /* no storage */ }
+    panel();
+    if (id) M.goTo(id);
+  }
+  $('station').onchange = e => { where(''); setStation(e.target.value || null); };
+  $('clear').onclick = () => { where(''); setStation(null); $('station').focus(); };
 
   // ---- location: only used here in the page, to pick the nearest station
   function where(text) { $('where').textContent = text; $('where').hidden = !text; }
@@ -136,9 +147,8 @@
     navigator.geolocation.getCurrentPosition(p => {
       const { longitude, latitude, accuracy } = p.coords, n = M.nearest(longitude, latitude), miles = n.metres / 1609.34;
       if (miles > 60) return where('You seem to be far from BART. Choose a station from the list.');
-      pick.station = n.id;
       where(`${label(n.id)} looks nearest, ${miles < 0.1 ? 'right where you are' : 'about ' + miles.toFixed(1) + ' miles away'}. ${accuracy > 400 ? 'Your location is rough here, so check' : 'Change it'} if that's wrong.`);
-      panel();
+      setStation(n.id);
     }, e => where(e.code === 1 ? 'Location is turned off for this page. Choose your station from the list.' : "Couldn't find your location. Choose your station from the list."), { enableHighAccuracy: true, timeout: 12e3, maximumAge: 60e3 });
   };
   function setTab(next, focus) {
@@ -259,12 +269,12 @@
   // ---- map
   M.onClick((x, y) => {
     const t = nearest(x, y), s = !t && M.stationAt(x, y);
-    if (t || !s) pick.train = t ? t.id : null;
-    else { pick.station = s; pick.train = null; where(''); fold('stopFolded', false); }
+    pick.train = t ? t.id : null;
+    if (s) { where(''); fold('stopFolded', false); return setStation(s); }
     panel();
     // On a phone the card opens over the lower part of the map. Keep what was tapped in view.
     const top = $('side').getBoundingClientRect().top;
-    if ((t || s) && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
+    if (t && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
   });
   M.onHover((x, y) => !!(nearest(x, y) || M.stationAt(x, y)));
   const nearest = (x, y) => {
@@ -272,12 +282,13 @@
     for (const t of shown) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = t; } }
     return best;
   };
-  addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) pick.train = null; else pick.station = null; panel(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
   view = window.RideView.create(S, model, { el, bubble, label, NAMES, ENDS });
   view.onChange(panel);
   panel();
-  if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
+  if (pick.station) M.goTo(pick.station, { animate: false });
+  else if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
   requestAnimationFrame(frame);
   poll(); setInterval(() => { if (!document.hidden) poll(); }, POLL);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });

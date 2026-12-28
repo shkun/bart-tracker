@@ -116,7 +116,7 @@
     if (innerWidth > 700 || folded()) r.bottom += inset('bottom'); // otherwise the panel's height has it
     return r;
   };
-  const clear = () => folded() ? { left: 60, right: 72, top: innerWidth > 700 ? 60 : 72, bottom: innerWidth > 700 ? 44 : 96 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
+  const clear = () => folded() ? { left: 60, right: 72, top: innerWidth > 700 ? 60 : 72, bottom: innerWidth > 700 ? 44 : 96 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
   maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
   const map = new maplibregl.Map({
     container: 'map', style: style(), bounds: FULL, fitBoundsOptions: { padding: room() }, minZoom: 7, maxZoom: 17,
@@ -335,6 +335,11 @@
     setHidden: s => { hidden = s; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
     onHover: fn => map.on('mousemove', e => { map.getCanvas().style.cursor = fn(e.point.x, e.point.y) ? 'pointer' : ''; }),
+    // Bring a station into the clear part of the map, close enough to see the streets around it.
+    goTo(id, options) {
+      const [x, y] = stationLL[id], d = 1e-5;
+      map.fitBounds([[x - d, y - d], [x + d, y + d]], { padding: room(), maxZoom: Math.max(13, map.getZoom()), duration: 1200, ...options });
+    },
     // The station nearest to a place, with the distance in metres.
     nearest(lng, lat) {
       let best = null;

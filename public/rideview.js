@@ -8,8 +8,9 @@
     const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
     const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* no storage */ } };
 
-    let home = read('wayHome'), station = null, onChange = () => {};
-    if (home && !(home.color in S.lines && (home.end === 0 || home.end === 1))) home = null;
+    // The way home last chosen at each station, and the last one chosen anywhere for a station that is new.
+    let last = read('wayHome'), home = null, station = null, onChange = () => {};
+    const homes = read('wayHomes') || {};
 
     const inMin = ms => { const m = Math.round((ms - Date.now()) / 60e3); return m >= 1 ? `in ${m} min` : 'now'; };
     const about = ms => { const m = Math.max(1, Math.round(ms / 60e3)); return `${m} min`; };
@@ -22,17 +23,19 @@
     // ---- the way home
     const select = $('home');
     function fillHomes() {
-      const list = R.homes(station), key = station + (home ? home.color + home.end : '');
+      const list = R.homes(station);
+      home = [homes[station], last].map(w => w && list.find(h => h.color === w.color && h.end === w.end)).find(Boolean) || null;
+      const key = station + (home ? home.color + home.end : '');
       if (select.dataset.key === key) return list;
       select.dataset.key = key;
       select.replaceChildren(el('option', 'Choose your line home', { value: '' }));
       for (const h of list) select.append(el('option', `${NAMES[h.color]} to ${ENDS[h.color][h.end]}`, { value: h.color + h.end }));
-      select.value = home && list.some(h => h.color === home.color && h.end === home.end) ? home.color + home.end : '';
+      select.value = home ? home.color + home.end : '';
       return list;
     }
     select.onchange = () => {
-      home = select.value ? { color: select.value.slice(0, -1), end: +select.value.slice(-1) } : null;
-      write('wayHome', home); select.dataset.key = ''; onChange();
+      last = homes[station] = select.value ? { color: select.value.slice(0, -1), end: +select.value.slice(-1) } : null;
+      write('wayHome', last); write('wayHomes', homes); select.dataset.key = ''; onChange();
       $('advice').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
 
