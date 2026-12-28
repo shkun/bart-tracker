@@ -7,6 +7,7 @@
   // Never ask BART from here: that would be one request per visitor.
   const FEED = location.protocol === 'https:' && window.BART_FEED || 'api/etd';
   const POLL = 20e3, STALE = 180e3;
+  const LAG = 60e3; // BART's answers are normally under half a minute old when they reach the feed
   // Where each line's trains are headed, towards the start (solid) and the end (white center) of the line.
   const ENDS = { RED: ['Richmond', 'Millbrae'], YELLOW: ['Antioch', 'SFO / Millbrae'], ORANGE: ['Richmond', 'Berryessa'], GREEN: ['Berryessa', 'Daly City'], BLUE: ['Dublin', 'Daly City'], GREY: ['Coliseum', 'OAK Airport'] };
   const CAR = 21.3; // metres
@@ -33,10 +34,17 @@
   async function poll() {
     try {
       const j = await get(FEED);
-      const now = Date.now(), t = now - (j.ageMs || 0);
+      const now = Date.now(), said = model.saidAt(j);
+      let t = now - (j.ageMs || 0);
+      // After the last train BART keeps repeating its last answer. Count such an answer from the time BART wrote on
+      // it, and only once, so that its trains don't stay on the map as live.
+      if (said && t - said > LAG) {
+        if (liveAt >= said) throw new Error('BART has sent nothing new since ' + clock(said));
+        t = said;
+      }
       boards = model.parseEtd(j);
       R.update(boards, t);
-      leave.update(now);
+      leave.update(t);
       const was = isLive() ? trains.filter(x => x.source === 'live') : [];
       liveAt = t;
       trains = model.merge(was, model.fromBoards(boards, t), now);
@@ -182,7 +190,7 @@
     $('dot').className = live ? 'live' : tried ? 'timetable' : '';
     const n = list.length, next = n ? null : model.nextStart(now);
     let text = 'Connecting to BART';
-    if (live || tried) text = n ? `${n} trains, ${live ? 'live from BART at ' + clock(liveAt) : 'from the timetable. Live data is unavailable'}` : 'No trains are running' + (next ? `. The first leaves at ${clock(next)}` : '');
+    if (live || tried) text = n ? `${n} ${n === 1 ? 'train' : 'trains'}, ${live ? 'live from BART at ' + clock(liveAt) : 'from the timetable. Live data is unavailable'}` : 'No trains are running' + (next ? `. The first leaves at ${clock(next)}` : '');
     if (!live && tried && now > Date.UTC(model.lastDate.slice(0, 4), model.lastDate.slice(4, 6) - 1, +model.lastDate.slice(6) + 2)) text += '. The saved timetable has expired';
     if ($('statusText').textContent !== text) $('statusText').textContent = text;
     trainCard(list, now);

@@ -121,8 +121,8 @@
 
     return {
       onChange(fn) { onChange = fn; },
-      // After each answer from BART.
-      update(now) { if (reminder) setReminder(L.follow(reminder, now)); },
+      // After each new answer from BART, with the time it is from. app.js leaves out old answers that BART repeats.
+      update(at) { if (reminder) setReminder(L.follow(reminder, at)); },
       waiting: () => !!reminder,
       headline: () => (reminder ? headline() : ''),
       draw(id, open, now, live) {
