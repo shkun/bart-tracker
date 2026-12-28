@@ -19,5 +19,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run test:timetable
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:screen

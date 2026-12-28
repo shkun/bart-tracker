@@ -19,9 +19,10 @@ It prints the address to open on the phone. If the computer asks whether Node ma
 ## Tests
 
 - `npm test` checks the train positions, Ride back and the feed. It needs nothing installed.
+- `npm run test:timetable` checks the timetable update. It needs Python 3.9 or later.
 - `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
 
-GitHub runs both on every pull request, and again before it publishes the map. If one fails, the map isn't published.
+GitHub runs all of them on every pull request, and again before it publishes the map. If one fails, the map isn't published.
 
 ## How trains are placed
 
@@ -73,9 +74,15 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 
 ## Update the timetable
 
-The timetable in this copy runs to January 10, 2027. After BART publishes a new one, download the GTFS zip from https://www.bart.gov/schedules/developers/gtfs and run:
+This happens by itself. Every Monday morning GitHub gets BART's latest timetable (`.github/workflows/timetable.yml`). If it is new, GitHub adds it to the one the map has, so that the map changes over on the day the new one starts. It then checks that every line and station is there and that travel times and trip counts look sensible, runs all the tests, and publishes the map.
 
-    python3 tools/build_schedule.py google_transit.zip
+If anything looks wrong, the live map stays as it is, and GitHub opens an issue that says why. A new station or line always ends this way, because the map itself has to change.
+
+`timetable-last-checked.txt` has the date of the last check, updated every week even when nothing is new. That also keeps GitHub from turning the check off, which it does in public repositories after 60 days without a change.
+
+To check right away, open the repository's Actions tab, choose "Check BART's timetable", then "Run workflow". To do it on your own computer, download [BART's zip](https://www.bart.gov/dev/schedules/google_transit.zip) and run (Python 3.9 or later):
+
+    python3 tools/update_timetable.py google_transit.zip
 
 ## Credits
 

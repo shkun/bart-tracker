@@ -5,7 +5,8 @@
     "start": "node server.js",
     "phone": "node server.js --phone",
     "test": "node --test tools/trains.test.js tools/rideback.test.js service/feed.test.js",
-    "test:screen": "playwright test"
+    "test:screen": "playwright test",
+    "test:timetable": "python3 tools/update_timetable_test.py"
   },
   "engines": {
     "node": ">=18"
