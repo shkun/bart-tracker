@@ -18,6 +18,7 @@ flowchart LR
   end
   subgraph Google Cloud
     SM[Secret Manager: bart-api-key] --> FEED[Cloud Run: bart-feed]
+    MON[Cloud Monitoring] -->|health check every 15 min| FEED
   end
   subgraph GitHub
     JOB[Weekly timetable job] --> MAIN[main branch]
@@ -27,6 +28,7 @@ flowchart LR
   GTFS -->|every Monday| JOB
   PAGES -->|page, map files, timetable| B[Visitor's browser]
   FEED -->|departures| B
+  MON -->|email when it fails and recovers| OWNER[Maintainer]
 ```
 
 There is no database, no user accounts and no visitor tracking. Visitors' choices, such as their station, stay in their browser's `localStorage`.
@@ -92,9 +94,9 @@ For development only; the public site doesn't use it. It serves `public/` and an
 
 ### What it does
 
-`service/index.js` has no dependencies and answers one address, `GET /etd`, with `{ ageMs, root }`. `root` is BART's answer unchanged and `ageMs` is how old it is.
+`service/index.js` has no dependencies and answers two addresses. `GET /etd` is for the map and gives `{ ageMs, root }`: `root` is BART's answer unchanged and `ageMs` is how old it is. `GET /health` is for the alert, described below.
 
-- It asks BART only when a visitor asks, and at most once every 20 seconds. Failed tries count, so an outage at BART doesn't cause more requests.
+- It asks BART only when a visitor or the health check asks, and at most once every 20 seconds. Failed tries count, so an outage at BART doesn't cause more requests.
 - If BART fails, it keeps giving the last answer for up to 3 minutes, then answers 503 and the map uses the timetable.
 - The last answer is only in memory. A new instance starts empty and asks BART again.
 - Browsers let only pages from the site in `ALLOW_ORIGIN` read it. That isn't access control: the feed is public, and anyone can open its address directly.
@@ -110,11 +112,24 @@ For development only; the public site doesn't use it. It serves `public/` and an
 | Account that runs the feed | `bart-feed-run` | A service account that can read that one secret and has no other role from the script |
 | Account that builds the feed | `bart-feed-build` | A service account with the `run.builder` role on the project |
 | Container images | `cloud-run-source-deploy` | An Artifact Registry repository that Google creates when it builds from source |
-| APIs turned on | | Cloud Run, Cloud Build, Artifact Registry, Secret Manager, IAM |
+| Uptime check | `BART feed` | In Cloud Monitoring. Opens `/health` every 15 minutes from Oregon, Iowa and Virginia. |
+| Alert | `BART feed is failing` | Emails when the check fails twice in a row, and again when it recovers |
+| Email address for alerts | `BART feed alerts` | A notification channel. The address is only in Google Cloud, because this repository is public. |
+| APIs turned on | | Cloud Run, Cloud Build, Artifact Registry, Secret Manager, Cloud Monitoring, IAM |
 
 There is no Dockerfile. Google Cloud's buildpacks build the container, with the Node version from `service/package.json`.
 
 **Keep it at one instance.** The 20-second limit is kept in memory, so two instances would ask BART twice as often. The limit also caps the cost. Google may briefly run a second instance during a deploy or a traffic spike, which does no harm.
+
+### The alert
+
+`/health` shares the feed's one request to BART. It answers 200 when live departures are coming in, or when BART is closed. Otherwise it answers 503, and `state` says why: BART can't be reached, refuses the key, sends something that can't be read, or, when trains should be running, lists none or hasn't updated its times for 10 minutes.
+
+After the last train BART keeps repeating its last answer, with the old time on it. On December 28, 2026 it still listed a 2:02 AM train at 2:30 AM. `/etd` passes that on as it is, so late at night the map can show a last train that has already gone.
+
+BART doesn't say whether it is closed, so `trainsExpected` in `service/index.js` has the hours: from 5:30 AM on weekdays, 6:30 on Saturdays and 8:30 on Sundays and holidays, to midnight. That is an hour after the first trains, for slack. If BART changes its hours or the holidays with Sunday service, change it there. On a weekday with Sunday service that it doesn't know, you may get a false email in the early morning.
+
+An email goes out once two of the three places have failed for 15 minutes, which takes two rounds of checks. With Google's own delays, that is about 20 to 40 minutes after the feed fails.
 
 ### What this file can't confirm
 
@@ -122,7 +137,8 @@ This section was written on December 28, 2026 from the deploy script and from th
 
 - the project's ID, owners and billing account (the ID is left out here because this repository is public)
 - whether settings were changed by hand after the script ran
-- whether there is a budget alert or uptime check; the script sets up neither
+- whether there is a budget alert; the script doesn't set one up
+- whether the uptime check and alert exist: they were added to the script later, and appear once someone has run it again
 - what it costs, and how many old container images are stored
 
 ### Change or repair it
@@ -133,6 +149,9 @@ This section was written on December 28, 2026 from the deploy script and from th
 
 The script is safe to run again. Other things you may need:
 
+- **Change where alerts go:** add `--new-email`.
+- **Pause alerts:** in the Cloud console, open Monitoring, then Alerting, and turn off "BART feed is failing". Running the script again doesn't turn it back on.
+- **Change the check or the alert itself:** the script only creates them if they are missing. Delete the old one in the console, then run the script.
 - **Replace the BART key:** add `--new-key`. The old version stays enabled in Secret Manager until you disable it there.
 - **Go back to an earlier version:** check out the last good commit and run the script again.
 - **Read the log:** `gcloud run services logs read bart-feed --region=us-west1 --project=PROJECT_ID`
@@ -176,7 +195,7 @@ The job keeps the line shapes it already has. If BART changes a route's shape wi
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Train positions, Ride back and the feed |
+| `npm test` | Train positions, Ride back, the feed and its deploy script, with a stand-in for Google Cloud |
 | `npm run test:timetable` | The timetable update and its checks |
 | `npm run test:screen` | The page in real browsers, with recorded departures from `tools/screen/departures.json` |
 
@@ -186,6 +205,7 @@ No test contacts BART. On GitHub the screen tests also run in Safari's engine.
 
 | What you see | Where to look |
 |---|---|
+| An email says "BART feed is failing" | Open the feed's address with `/health` in place of `/etd`. `state` gives the reason. Then do the same as for the next line. |
 | The panel says "Live data is unavailable" | Open the address in `public/config.js`. A 503 means BART isn't answering or refuses the key: read the feed's log. No answer at all means a problem with Cloud Run or its billing. If departures do show, look in the browser's console, where a refused origin appears. |
 | An issue called "BART timetable update needs a look" | It gives the reason and links to the run. The live map is still on its old timetable. After fixing the cause, run the job by hand from the Actions tab. |
 | A merged change isn't on the site | Look at "Publish the map" in the Actions tab. Browsers may also keep old files for about 10 minutes. |
@@ -206,5 +226,4 @@ The timetable job refuses these on purpose, because the map has to change too:
 ## Known gaps
 
 - The scripts that made `bay.pmtiles`, `dem/` and `places.js` are not in this repository. Updating streets, hills or place names means building those files again from Overture Maps and Terrain Tiles.
-- Nothing watches the feed. If it stops, the map falls back to the timetable and nobody is told.
 - The `start-this-ride` branch keeps an earlier Ride back that could follow a trip as you took it. It is kept on purpose, so don't delete it.

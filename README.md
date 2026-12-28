@@ -20,7 +20,7 @@ It prints the address to open on the phone. If the computer asks whether Node ma
 
 ## Tests
 
-- `npm test` checks the train positions, Ride back and the feed. It needs nothing installed.
+- `npm test` checks the train positions, Ride back, the feed and the script that sets it up. It needs nothing installed.
 - `npm run test:timetable` checks the timetable update. It needs Python 3.9 or later.
 - `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
 
@@ -56,10 +56,10 @@ The "?" button opens a short guide for riders. Its text is in `public/index.html
 
 ## The public version
 
-GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
+GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open or the health check runs, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
 
 - **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
-- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key and keeps it in Secret Manager. Put the address it prints in `public/config.js`. Run it again after changing `service/`, or with `--new-key` to replace the key.
+- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key, which it keeps in Secret Manager, and for the email address that gets alerts when the feed fails. Put the address it prints in `public/config.js`. Run it again after changing `service/`, with `--new-key` to replace the key, or with `--new-email` to change where alerts go.
 
 ## On a phone's Home Screen
 

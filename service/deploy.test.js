@@ -1,0 +1,74 @@
+// Runs the deploy script with a stand-in for gcloud, so nothing reaches Google Cloud.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+// Remembers which things were created, and lists them the way gcloud does.
+const GCLOUD = `#!/usr/bin/env bash
+cd "$FAKE"
+shift 2
+echo "$*" >> log
+case "$*" in
+  "beta monitoring channels list"*) if [ -f channel ]; then echo bart-feed,projects/p/notificationChannels/11; fi ;;
+  "beta monitoring channels create"*) touch channel ;;
+  "monitoring uptime list-configs"*) echo "Something else,projects/p/uptimeCheckConfigs/9"; if [ -f check ]; then echo "BART feed,projects/p/uptimeCheckConfigs/22"; fi ;;
+  "monitoring uptime create"*) touch check ;;
+  "monitoring policies list"*) if [ -f policy ]; then echo "BART feed is failing,projects/p/alertPolicies/33"; fi ;;
+  "monitoring policies create"*) for a; do case $a in --policy=*) echo "\${a#--policy=}" > policy ;; esac; done ;;
+  "secrets versions list"*) echo 1 ;;
+  "run services describe"*) echo https://feed.example ;;
+esac
+`;
+const CURL = '#!/usr/bin/env bash\necho \'{"ok":true,"state":"BART is closed"}\'\n';
+
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, 'gcloud'), GCLOUD, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'curl'), CURL, { mode: 0o755 });
+  return (args, input) => {
+    fs.rmSync(path.join(dir, 'log'), { force: true });
+    const r = spawnSync('bash', [path.join(__dirname, 'deploy.sh'), 'p', ...args], { input, encoding: 'utf8', env: { ...process.env, FAKE: dir, PATH: dir + path.delimiter + process.env.PATH } });
+    const read = f => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+    return { ...r, log: read('log'), policy: read('policy') };
+  };
+}
+
+test('the first run sets up the check and an alert that also emails on recovery', t => {
+  const r = setup(t)([], 'me@example.com\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /It works/);
+  assert.match(r.log, /channels create .*email_address=me@example\.com/);
+  assert.match(r.log, /uptime create .*host=feed\.example.* --path=\/health .*--period=15/);
+  const policy = JSON.parse(r.policy);
+  assert.deepEqual(policy.alertStrategy.notificationPrompts, ['OPENED', 'CLOSED']);
+  assert.deepEqual(policy.notificationChannels, ['projects/p/notificationChannels/11']);
+  assert.match(policy.conditions[0].conditionThreshold.filter, /check_id="22"/);
+});
+
+test('running it again asks nothing and adds no second check or alert', t => {
+  const run = setup(t);
+  run([], 'me@example.com\n');
+  const r = run([], '');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.log, /run deploy bart-feed/);
+  assert.doesNotMatch(r.log, /channels (create|update)|uptime create|policies create/);
+});
+
+test('--new-email changes where alerts go', t => {
+  const run = setup(t);
+  run([], 'me@example.com\n');
+  const r = run(['--new-email'], 'other@example.com\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.log, /channels update projects\/p\/notificationChannels\/11 .*email_address=other@example\.com/);
+  assert.doesNotMatch(r.log, /channels create/);
+});
+
+test('a mistyped email address stops it before anything is deployed', t => {
+  const r = setup(t)([], 'me at example\n');
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.log, /channels create|run deploy/);
+});
