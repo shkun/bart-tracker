@@ -75,7 +75,7 @@ BART doesn't publish train GPS, only whole minutes until each train reaches each
 5. On each animation frame, `correct` adjusts a train's pace so that it reaches its next station when BART says. It jumps only when it is more than 4 minutes out.
 6. `locate` turns the time into a place between two stations, and `map.js` draws it.
 
-If the last good answer is over 3 minutes old, `timetable` places all trains from the timetable instead.
+If the last good answer is over 3 minutes old, `timetable` places all trains from the timetable instead. The station card then shows a yellow note (`#stale`), because the status line can be out of view on a phone. There is no note when no trains are running.
 
 An answer can be old even when it has just arrived: after the last train, BART keeps repeating its last one. `app.js` therefore checks the time BART wrote on it (`saidAt` in `trains.js`). If that is over a minute old when the feed gets it, the answer counts from BART's time, and repeats of it are ignored. The last train then goes off the map 3 to 4 minutes after BART's last update. The check compares BART's time with the visitor's clock, so a device whose clock is more than about 2 minutes fast shows the timetable.
 
@@ -94,6 +94,12 @@ Coordinates in `schedule.js` are metres from a point in the middle of the Bay. T
 ### Fingers on the panel
 
 Only the map and the text inside the cards may move under a finger, never the page. MapLibre looks after the map. For the rest, `touch-action` in `style.css` stops a pinch from enlarging the page, and `app.js` puts `fits` on the panel when it has nothing to scroll, so that a swipe there doesn't pull the whole page along on an iPhone. A new part that scrolls needs `touch-action: pan-y` of its own.
+
+On a phone the panel takes up to 46% of the screen (`HALF` in `app.js`, `max-height` in `style.css` and `room` in `map.js` must match). Its bar (`#pull`) makes it `tall`, by a tap or by pulling, and shows only when there is more to see. Tapping the map makes the panel small again. This isn't saved.
+
+### Credits
+
+OpenStreetMap has to be credited on the map. Its [guidelines](https://osmfoundation.org/wiki/Attribution) allow the credits to fold away after 5 seconds or once someone moves the map, if they can still be found. Small screens do that, into the "i" button. Large ones always show them.
 
 ### Ride back
 

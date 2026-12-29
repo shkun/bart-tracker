@@ -94,6 +94,8 @@
     }
 
     // One live board per station: [{color, dest, minutes, length, delay, platform}]
+    // BART calls one station "SF Airport" here and "SFO" elsewhere. The map uses one name for it.
+    const NAMED = { 'SF Airport': 'SFO Airport' };
     function parseEtd(json) {
       const list = x => (x == null ? [] : [].concat(x));
       const boards = {};
@@ -103,7 +105,7 @@
           if (m.cancelflag === '1') continue;
           const min = /leaving/i.test(m.minutes) ? 0 : parseInt(m.minutes, 10);
           if (!(min >= 0)) continue;
-          b.push({ color: String(m.color || '').toUpperCase(), dest: String(e.abbreviation || '').toUpperCase(), destName: String(e.destination || ''), minutes: min, leaving: /leaving/i.test(m.minutes), length: parseInt(m.length, 10) || 0, delay: parseInt(m.delay, 10) || 0, platform: String(m.platform || '') });
+          b.push({ color: String(m.color || '').toUpperCase(), dest: String(e.abbreviation || '').toUpperCase(), destName: NAMED[e.destination] || String(e.destination || ''), minutes: min, leaving: /leaving/i.test(m.minutes), length: parseInt(m.length, 10) || 0, delay: parseInt(m.delay, 10) || 0, platform: String(m.platform || '') });
         }
         b.sort((x, y) => x.minutes - y.minutes);
       }

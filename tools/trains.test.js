@@ -100,3 +100,9 @@ test('running times come from the timetable in use that day', () => {
   const time = date => create(two, at(date, '12:00:00')).profile['BLUE+'].arr[1];
   assert.deepStrictEqual(['20270110', '20270111', '20271001'].map(time), [100, 200, 200]);
 });
+
+test('calls the San Francisco airport by one name', () => {
+  const now = at(MON, '08:10:00'), model = create(S, now), etd = (destination, abbreviation) => ({ destination, abbreviation, estimate: [{ minutes: '5', color: 'YELLOW' }] });
+  const names = model.parseEtd({ root: { station: [{ abbr: 'EMBR', etd: [etd('SF Airport', 'SFIA'), etd('SFO/Millbrae', 'MLBR'), etd('Antioch', 'ANTC')] }] } }).EMBR.map(e => e.destName);
+  assert.deepStrictEqual(names, ['SFO Airport', 'SFO/Millbrae', 'Antioch']);
+});
