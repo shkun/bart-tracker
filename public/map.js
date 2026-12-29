@@ -77,8 +77,8 @@
       version: 8,
       sources: {
         bay: { type: 'vector', url: `pmtiles://${root}data/bay.pmtiles` },
-        dem: { type: 'raster-dem', tiles: [`${root}data/dem/{z}/{x}/{y}.png`], tileSize: 256, minzoom: 7, maxzoom: 10, encoding: 'terrarium', bounds: [-123.75, 36.35, -120.55, 38.95] },
-        demNear: { type: 'raster-dem', tiles: [`${root}data/dem/{z}/{x}/{y}.png`], tileSize: 256, minzoom: 7, maxzoom: 11, encoding: 'terrarium', bounds: [-122.85, 37.15, -121.45, 38.25] },
+        dem: { type: 'raster-dem', tiles: [`patient://${root}data/dem/{z}/{x}/{y}.png`], tileSize: 256, minzoom: 7, maxzoom: 10, encoding: 'terrarium', bounds: [-123.75, 36.35, -120.55, 38.95] },
+        demNear: { type: 'raster-dem', tiles: [`patient://${root}data/dem/{z}/{x}/{y}.png`], tileSize: 256, minzoom: 7, maxzoom: 11, encoding: 'terrarium', bounds: [-122.85, 37.15, -121.45, 38.25] },
         // Open ocean beyond the edge of the street map.
         sea: { type: 'geojson', data: { type: 'MultiPolygon', coordinates: [box(-128, 34, -123.749, 40), box(-128, 34, -122, 36.351)] } },
       },
@@ -118,7 +118,45 @@
     return r;
   };
   const clear = () => folded() ? { left: innerWidth > 700 ? 60 : 44, right: innerWidth > 700 ? 72 : 66, top: innerWidth > 700 ? 24 : 72, bottom: innerWidth > 700 ? 44 : 118 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
-  maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+
+  // ---- streets and hills are asked for until they come. MapLibre asks only once, so a short loss of signal left holes
+  // until the page was reloaded, or no streets at all if it came at the start. Here a request that fails, or that gets
+  // nowhere, is made again after a while, and at once when the signal comes back.
+  const hurry = new Set(); // what to do when it does
+  addEventListener('online', () => hurry.forEach(go => go()));
+  async function untilItComes(ask, signal) {
+    for (let n = 1; ; n++) {
+      if (signal) signal.throwIfAborted();
+      const one = new AbortController(), stop = () => one.abort(), late = setTimeout(stop, Math.min(60, 15 * n) * 1000);
+      if (signal) signal.addEventListener('abort', stop);
+      hurry.add(stop);
+      try { return await ask(one.signal); } catch (e) {
+        // The rest won't get better by asking again: a file that isn't there, or one that pmtiles has to read afresh.
+        if (e instanceof pmtiles.EtagMismatch || /response code: 4(?!08|29)/.test(e.message)) throw e;
+        if (n === 1 && !(signal && signal.aborted)) console.warn('Map: asking again for a part that did not come:', e.message || e);
+      } finally {
+        clearTimeout(late); hurry.delete(stop);
+        if (signal) signal.removeEventListener('abort', stop);
+      }
+      await new Promise(done => {
+        const go = () => { clearTimeout(wait); hurry.delete(go); if (signal) signal.removeEventListener('abort', go); done(); };
+        const wait = setTimeout(go, Math.min(30, 2 ** (n - 1)) * 1000);
+        hurry.add(go);
+        if (signal) signal.addEventListener('abort', go);
+      });
+    }
+  }
+  const streets = new pmtiles.FetchSource(new URL('data/bay.pmtiles', location.href).href), protocol = new pmtiles.Protocol();
+  protocol.add(new pmtiles.PMTiles({
+    getKey: () => streets.getKey(),
+    getBytes: (from, length, signal, etag) => untilItComes(s => streets.getBytes(from, length, s, etag), signal),
+  }));
+  maplibregl.addProtocol('pmtiles', protocol.tile);
+  maplibregl.addProtocol('patient', ({ url }, stop) => untilItComes(async signal => {
+    const r = await fetch(url.slice('patient://'.length), { signal });
+    if (!r.ok) throw new Error('Bad response code: ' + r.status);
+    return { data: await r.arrayBuffer() };
+  }, stop.signal));
   const map = new maplibregl.Map({
     container: 'map', style: style(), bounds: FULL, fitBoundsOptions: { padding: room() }, minZoom: 7, maxZoom: 17,
     maxBounds: [[-126, 36.38], [-120.56, 38.93]], attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 150,
