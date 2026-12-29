@@ -586,6 +586,9 @@ test('station names keep their places while the map moves', async ({ page }) => 
 });
 
 // Drag the map. Each time the streets are drawn, measure how far the last drawn lines are from where they belong.
+// With one pixel for each one here: drawing a phone's 7 without a graphics chip took up to 43 of the 45 seconds on GitHub.
+test.describe(() => {
+test.use({ deviceScaleFactor: 1 });
 test('the lines move together with the streets', async ({ page }) => {
   await open(page);
   await finished(page);
@@ -616,6 +619,7 @@ test('the lines move together with the streets', async ({ page }) => {
   const dragged = await page.evaluate(() => gaps.splice(0));
   expect(dragged.length, 'steps in the drag').toBeGreaterThan(5);
   expect(Math.max(...dragged), 'pixels behind in a drag').toBeLessThan(0.5);
+});
 });
 
 // A finger on the panel once moved or enlarged the whole page, map and all.
@@ -750,4 +754,22 @@ test('the public page reads the shared feed, never BART', async ({ page, feed })
   await expect(status(page)).toContainText('live from BART');
   expect(new Set(feed.asked).size).toBe(1);
   expect(feed.asked[0]).toMatch(/^https:\/\/bart-feed-.*\.run\.app\/etd$/);
+});
+
+test('draws only as often as something moves', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.drawn = 0;
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (...a) { if (this.canvas.id === 'live') window.drawn++; return draw.apply(this, a); };
+  });
+  await open(page);
+  await finished(page);
+  await page.waitForTimeout(500);
+  const before = await page.evaluate(() => window.drawn);
+  await page.waitForTimeout(2000);
+  const still = await page.evaluate(() => window.drawn) - before;
+  expect(still).toBeGreaterThan(2); // trains go on moving
+  expect(still).toBeLessThan(20); // and not 60 times a second
+  // Up close trains cross the screen quickly, so there it draws much more often.
+  expect(await page.evaluate(() => { BartMap.map.jumpTo({ zoom: 16 }); return new Promise(ok => setTimeout(() => ok(BartMap.pause()), 300)); })).toBeLessThan(20);
 });

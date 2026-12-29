@@ -3,8 +3,13 @@ name: Publish the map
 on:
   push:
     branches: [main]
-    paths: ['public/**', '.github/workflows/pages.yml']
+    paths: ['public/**', 'tools/stamp.js', '.github/workflows/pages.yml']
   workflow_dispatch:
+    inputs:
+      keep:
+        description: Keep the map on people's devices, so that it opens without a signal. Turn off if that goes wrong.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -29,8 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions/configure-pages@v6
+      # Without this step the map works too, and devices delete the files they kept.
+      - if: github.event_name != 'workflow_dispatch' || inputs.keep
+        run: node tools/stamp.js public "$RUNNER_TEMP/site"
+      - run: '[ -d "$RUNNER_TEMP/site" ] || cp -R public "$RUNNER_TEMP/site"'
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: public
+          path: ${{ runner.temp }}/site
       - id: deployment
         uses: actions/deploy-pages@v5

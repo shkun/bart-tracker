@@ -54,8 +54,8 @@ const listen = async (t, fn) => {
 };
 
 // The whole feed, as it runs on Google Cloud. BART lists Dublin trains at Embarcadero at these minutes.
-async function start(t, minutes) {
-  const bart = { asked: 0, minutes, off: false }, queue = new Map(), w = { bart, queue, status: 201, key: Push.newKey() };
+async function start(t, minutes, pushKey = Push.newKey()) {
+  const bart = { asked: 0, minutes, off: false }, queue = new Map(), w = { bart, queue, status: 201, key: pushKey };
   let key = '';
   w.phone = phone(() => key);
   const bartAt = await listen(t, (q, r) => {
@@ -72,16 +72,18 @@ async function start(t, minutes) {
     const url = q.url.slice(4).split('?')[0];
     if (q.method === 'POST') { const { task } = JSON.parse(body); assert.equal(url, 'queue/tasks'); if (queue.has(task.name)) r.statusCode = 409; else queue.set(task.name, task); return r.end('{}'); }
     if (q.method === 'DELETE') { queue.delete(url); return r.end('{}'); }
-    r.end(JSON.stringify({ tasks: [...queue.keys()].map(name => ({ name })) }));
+    if (w.broken) { r.statusCode = 403; return r.end('{"error":"no access to projects/secret-name"}'); }
+    r.end(JSON.stringify(url === 'queue' ? { state: w.paused ? 'PAUSED' : 'RUNNING' } : { tasks: [...queue.values()].map(({ name, scheduleTime }) => ({ name, scheduleTime })) }));
   });
-  const feed = spawn(process.execPath, [path.join(__dirname, 'index.js')], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH, PORT: '0', BART_API_KEY: 'K', ALLOW_ORIGIN: SITE, BART_ETD_URL: bartAt + '/?cmd=etd', PUSH_KEY: w.key, TASKS_QUEUE: 'queue', TASKS_API: google + '/v2/', TOKEN_URL: google + '/token', SELF: 'https://feed.example', PUSH_ALSO: phoneAt } });
+  const feed = spawn(process.execPath, [path.join(__dirname, 'index.js')], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH, PORT: '0', BART_API_KEY: 'K', ALLOW_ORIGIN: SITE, BART_ETD_URL: bartAt + '/?cmd=etd', PUSH_KEY: w.key, TASKS_QUEUE: 'queue', TASKS_API: google + '/v2/', TOKEN_URL: google + '/token', SELF: 'https://feed.example', PUSH_ALSO: phoneAt, VERSION: 'abc123' } });
   t.after(() => feed.kill());
   const port = await new Promise(ok => feed.stdout.on('data', d => { const m = /port (\d+)/.exec(d); if (m) ok(m[1]); }));
   w.ask = (p, o = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...o, headers: { Origin: SITE, ...o.headers } });
   key = (await (await w.ask('/push-key')).json()).key;
   // A reminder for the train `due` minutes away, with this walk.
   w.reminder = (due, walk, more) => { const hi = Date.now() + due * MIN; return { sub: w.phone.sub(phoneAt + '/me'), station: 'EMBR', to: 'DUBL', walk, next: true, key: 'BLUE-DUBL', color: 'BLUE', end: 0, dest: 'DUBL', lo: hi - MIN, hi, mid: hi - MIN / 2, ...more }; };
-  w.add = x => w.ask('/reminders', { method: 'POST', body: JSON.stringify(x) });
+  w.other = i => ({ sub: w.phone.sub(phoneAt + '/phone' + i) }); // another phone
+  w.add = (x, from) => w.ask('/reminders', { method: 'POST', body: JSON.stringify(x), headers: from ? { 'X-Forwarded-For': from } : {} });
   // Google runs the one waiting task, whatever its time.
   w.run = async () => { const [[name, task]] = queue; queue.delete(name); assert.equal(task.httpRequest.url, 'https://feed.example/remind'); const r = await w.ask('/remind', { method: 'POST', body: Buffer.from(task.httpRequest.body, 'base64') }); return { status: r.status, ...(await r.json()) }; };
   w.inMin = () => (Date.parse([...queue.values()][0].scheduleTime) - Date.now()) / MIN;
@@ -138,7 +140,7 @@ test('looks again soon when BART leaves the train out, and says nothing yet', as
 
 test('many reminders still lead to one request to BART', async t => {
   const w = await start(t, [30]);
-  for (let i = 0; i < 20; i++) await w.add(w.reminder(30, 5));
+  for (let i = 0; i < 20; i++) await w.add(w.reminder(30, 5, w.other(i)));
   await Promise.all(Array.from({ length: 20 }, () => w.run()));
   assert.equal(w.bart.asked, 1);
   assert.equal(w.queue.size, 20);
@@ -155,7 +157,7 @@ test('sends from the last known time when BART is down, and says so', async t =>
 test('a canceled reminder is deleted', async t => {
   const w = await start(t, [30]);
   const { id } = await (await w.add(w.reminder(30, 5))).json();
-  await w.add(w.reminder(30, 6));
+  await w.add(w.reminder(30, 6, w.other(2)));
   assert.equal(w.queue.size, 2);
   assert.equal((await w.ask('/reminders/' + id, { method: 'DELETE' })).status, 200);
   assert.equal(w.queue.size, 1);
@@ -172,6 +174,65 @@ test('tries again when the push service has a problem, and stops when the phone 
   w.status = 410;
   assert.equal((await w.run()).status, 200);
   assert.equal(w.queue.size, 0);
+});
+
+test('a phone has one reminder of each kind, and a new one takes the place of the old one', async t => {
+  const w = await start(t, [30]);
+  await w.add(w.reminder(30, 5));
+  const { id } = await (await w.add(w.reminder(30, 6))).json();
+  assert.equal(w.queue.size, 1);
+  assert.ok([...w.queue.keys()][0].includes(id));
+  await w.add(ride(w, 10, 20));
+  await w.add(w.reminder(30, 5, w.other(1)));
+  assert.equal(w.queue.size, 3);
+});
+
+test('after a restart, the newer of two reminders stays', async t => {
+  const w = await start(t, [30]), add = async made => {
+    await w.add(w.reminder(30, 5));
+    const [[name, task]] = w.queue, job = JSON.parse(JSON.parse(Buffer.from(task.httpRequest.body, 'base64')).text);
+    w.queue.delete(name);
+    const text = JSON.stringify({ ...job, id: made + job.id.slice(1), made: +made });
+    return { ...task, name: 'queue/tasks/' + made, httpRequest: { ...task.httpRequest, body: Buffer.from(JSON.stringify({ text, sig: Push.create(w.key, SITE).sign(text) })).toString('base64') } };
+  };
+  const old = await add('1'), newer = await add('2');
+  const w2 = await start(t, [30], w.key); // knows neither of them
+  w2.queue.set('new', { ...newer }); await w2.run();
+  w2.queue.clear(); w2.queue.set('old', { ...old });
+  assert.equal((await w2.run()).done, 'replaced');
+});
+
+test('one phone or one network can\'t use up the reminders of everyone else', async t => {
+  const w = await start(t, [30]), codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await w.add(w.reminder(30, 5), '10.0.0.' + i)).status);
+  assert.deepEqual(codes, [...Array(10).fill(201), 429, 429]);
+  assert.equal((await w.add(w.reminder(30, 5, w.other(1)), '10.1.0.1')).status, 201);
+  // Only the last address is Google's. A made-up one in front of it changes nothing.
+  codes.length = 0;
+  for (let i = 0; i < 32; i++) codes.push((await w.add(w.reminder(30, 5, w.other('n' + i)), `1.2.3.${i}, 10.2.0.1`)).status);
+  assert.deepEqual(codes, [...Array(30).fill(201), 429, 429]);
+  assert.equal((await w.add(w.reminder(30, 5, w.other(2)), '10.3.0.1')).status, 201);
+});
+
+test('the health check says so when reminders don\'t work, without giving away names', async t => {
+  const health = async w => { const r = await w.ask('/health'); return [r.status, await r.json()]; };
+  const fine = await start(t, [30]), broken = await start(t, [30]), paused = await start(t, [30]), late = await start(t, [30]), refused = await start(t, [10]);
+  assert.deepEqual(await health(fine), [200, { ok: true, state: 'Live departures are coming in', version: 'abc123' }]);
+  broken.broken = true;
+  assert.deepEqual(await health(broken), [503, { ok: false, state: "Reminders: the queue can't be used. Cloud Tasks answered 403", version: 'abc123' }]);
+  paused.paused = true;
+  assert.equal((await health(paused))[1].state, 'Reminders: the queue is paused');
+  late.queue.set('x', { name: 'x', scheduleTime: new Date(Date.now() - 11 * MIN).toISOString() });
+  assert.match((await health(late))[1].state, /waiting too long/);
+  refused.status = 403;
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await health(refused))[0], 200); // one or two can be bad luck
+    await refused.add(refused.reminder(10, 8, refused.other(i))); await refused.run();
+  }
+  assert.match((await health(refused))[1].state, /messages are refused by 127/);
+  refused.status = 201;
+  await refused.add(refused.reminder(10, 8)); await refused.run();
+  assert.equal((await health(refused))[0], 200);
 });
 
 test('refuses made-up tasks, other websites and odd reminders', async t => {

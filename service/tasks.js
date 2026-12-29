@@ -16,6 +16,14 @@ function create(queue, address) {
   }
   const check = async (r, fine) => { if (!r.ok && r.status !== fine) throw new Error(`Cloud Tasks answered ${r.status}: ${(await r.text()).slice(0, 200)}`); return r; };
   return {
+    // Whether the queue works: '' or what is wrong. A reminder that should have been looked at long ago means that Google
+    // can't reach the feed; it gives up on one after a few minutes of trying.
+    async trouble() {
+      const q = await (await check(await call('GET', queue))).json();
+      if (q.state && q.state !== 'RUNNING') return 'the queue is ' + q.state.toLowerCase();
+      const { tasks = [] } = await (await check(await call('GET', queue + '/tasks?pageSize=1000'))).json();
+      return tasks.some(t => Date.now() - Date.parse(t.scheduleTime) > 600e3) ? 'they are waiting too long in the queue' : '';
+    },
     // 409: this step was already scheduled, by a try whose answer got lost.
     async add(name, at, body) {
       await check(await call('POST', queue + '/tasks', { task: {

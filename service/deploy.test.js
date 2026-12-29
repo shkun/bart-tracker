@@ -25,18 +25,22 @@ case "$*" in
   "run deploy"*) for a; do case $a in --source=*) (cd "\${a#--source=}" && find . -type f | sort) > source; node -e 'require(process.argv[1] + "/reminders.js")' "\${a#--source=}" || exit 1 ;; esac; done ;;
   "secrets versions list"*) echo 1 ;;
   "run services describe"*) echo https://feed.example ;;
+  "projects describe"*) echo 123456 ;;
+  "billing projects describe"*) echo billingAccounts/AAA ;;
+  "billing budgets create"*) [ -z "$NO_BUDGET" ] ;;
+  "iam workload-identity-pools"*describe*) [ -f pool ] ;;
 esac
 `;
-const CURL = '#!/usr/bin/env bash\necho \'{"ok":true,"state":"BART is closed"}\'\n';
+const CURL = '#!/usr/bin/env bash\necho "{\\"ok\\":true,\\"state\\":\\"BART is closed\\",\\"version\\":\\"$RUNS\\"}"\n';
 
 function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   fs.writeFileSync(path.join(dir, 'gcloud'), GCLOUD, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, 'curl'), CURL, { mode: 0o755 });
-  return (args, input) => {
+  return (args, input, env, script = 'deploy.sh') => {
     fs.rmSync(path.join(dir, 'log'), { force: true });
-    const r = spawnSync('bash', [path.join(__dirname, 'deploy.sh'), 'p', ...args], { input, encoding: 'utf8', env: { ...process.env, FAKE: dir, PATH: dir + path.delimiter + process.env.PATH } });
+    const r = spawnSync('bash', [path.join(__dirname, script), 'p', ...args], { input, encoding: 'utf8', env: { ...process.env, WAIT: '0', ...env, FAKE: dir, PATH: dir + path.delimiter + process.env.PATH } });
     const read = f => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
     return { ...r, log: read('log'), policy: read('policy'), pushkey: read('pushkey'), source: read('source') };
   };
@@ -90,4 +94,45 @@ test('a mistyped email address stops it before anything is deployed', t => {
   const r = setup(t)([], 'me at example\n');
   assert.equal(r.status, 1);
   assert.doesNotMatch(r.log, /channels create|run deploy/);
+});
+
+const version = t => { const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-')); t.after(() => fs.rmSync(out, { recursive: true })); return spawnSync('bash', [path.join(__dirname, 'pack.sh'), out], { encoding: 'utf8' }).stdout.trim(); };
+
+test('GitHub only updates the code: no keys, accounts, permissions or alerts', t => {
+  const v = version(t), r = setup(t)(['--code-only'], '', { RUNS: v });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(v, /^[0-9a-f]{12}$/);
+  assert.match(r.log, new RegExp(`run deploy bart-feed .*VERSION=${v} `));
+  assert.deepEqual(r.log.trim().split('\n').map(l => l.split(' ').slice(0, 3).join(' ')), ['run deploy bart-feed', 'run services describe']);
+  assert.doesNotMatch(r.log, /allow-unauthenticated/);
+  assert.match(r.stdout, new RegExp('now runs version ' + v));
+});
+
+test('GitHub says so when the new version does not come up', t => {
+  const r = setup(t)(['--code-only'], '', { RUNS: 'old' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /doesn't answer with version/);
+});
+
+test('the setup for GitHub lets in only this repository, its main branch and one workflow', t => {
+  const r = setup(t)([], '\n', {}, 'setup-github.sh');
+  assert.equal(r.status, 0, r.stderr);
+  const provider = r.log.split('\n').find(l => /providers create-oidc/.test(l));
+  assert.match(provider, /repository_id == '1514151447'/);
+  assert.match(provider, /ref == 'refs\/heads\/main'/);
+  assert.match(provider, /workflow_ref == 'shkun\/bart-tracker\/\.github\/workflows\/feed\.yml@refs\/heads\/main'/);
+  assert.doesNotMatch(r.log, /keys create|roles\/(owner|editor|run\.admin)/);
+  assert.match(r.log, /billing budgets create .*--budget-amount=5 /);
+  assert.match(r.stdout, /GCP_PROJECT_ID/);
+  assert.match(r.stdout, /GCP_PROJECT_NUMBER[^]*123456/);
+});
+
+test('without a budget, the setup for GitHub still finishes', t => {
+  const none = setup(t)([], '0\n', {}, 'setup-github.sh');
+  assert.equal(none.status, 0, none.stderr);
+  assert.doesNotMatch(none.log, /budgets create/);
+  const refused = setup(t)([], '7\n', { NO_BUDGET: '1' }, 'setup-github.sh');
+  assert.equal(refused.status, 0, refused.stderr);
+  assert.match(refused.stdout, /could not be made/i);
+  assert.match(refused.stdout, /GCP_PROJECT_NUMBER/);
 });

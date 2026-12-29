@@ -37,16 +37,16 @@ function create(pem, contact) {
     tokens.set(aud, { at: Date.now(), jwt });
     return jwt;
   }
-  // Resolves to false if the phone no longer takes messages. Throws if it is worth trying again.
+  // Resolves to 'sent', 'gone' if the phone no longer takes messages, or 'refused'. Throws if it is worth trying again.
   async function send(sub, message, ttl) {
     const r = await fetch(sub.endpoint, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10e3), body: encrypt(JSON.stringify(message), sub.keys),
       headers: { TTL: String(ttl), Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${token(sub.endpoint)}, k=${publicKey}` },
     });
-    if (r.ok) return true;
+    if (r.ok) return 'sent';
     if (r.status === 429 || r.status >= 500) throw new Error('The push service answered ' + r.status);
     console.error('A message was refused:', new URL(sub.endpoint).hostname, r.status);
-    return false;
+    return r.status === 404 || r.status === 410 ? 'gone' : 'refused';
   }
   const secret = c.createHash('sha256').update('reminders').update(key.export({ format: 'der', type: 'pkcs8' })).digest();
   const sign = text => c.createHmac('sha256', secret).update(text).digest('base64url');

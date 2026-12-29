@@ -371,6 +371,10 @@
     onMoved: fn => map.on('render', () => { if (moved) { moved = false; wait = true; fn(); } }),
     // Whether this animation frame should leave the drawing to onMoved. Never twice in a row without a move.
     waits: () => { const w = wait; wait = false; return w; },
+    // Whether the lines have to be drawn again, and otherwise how long (ms) the trains can wait: until the fastest
+    // (80 mph, 36 metres a second) has moved a quarter of a pixel, but at most a quarter of a second.
+    changed: () => dirty,
+    pause: () => Math.max(15, Math.min(250, 250 / (36 * pxPerMetre))),
     fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,
     setHidden: s => { hidden = s; kept = {}; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
