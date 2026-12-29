@@ -117,7 +117,7 @@
     if (innerWidth > 700 || folded()) r.bottom += inset('bottom'); // otherwise the panel's height has it
     return r;
   };
-  const clear = () => folded() ? { left: innerWidth > 700 ? 60 : 44, right: innerWidth > 700 ? 72 : 66, top: innerWidth > 700 ? 24 : 72, bottom: innerWidth > 700 ? 44 : 118 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
+  const clear = () => folded() ? { left: innerWidth > 700 ? 60 : 44, right: innerWidth > 700 ? 72 : 66, top: innerWidth > 700 ? 24 : 72, bottom: innerWidth > 700 ? 44 : 132 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
 
   // ---- streets and hills are asked for until they come. MapLibre asks only once, so a short loss of signal left holes
   // until the page was reloaded, or no streets at all if it came at the start. Here a request that fails, or that gets
