@@ -82,6 +82,8 @@ The Oakland Airport connector always uses the timetable, because BART has no liv
 
 MapLibre draws streets, water and hills. BART's lines, stations and trains go on one canvas (`#live`) above it. Lines and labels are drawn once to a hidden canvas and redrawn only when the map moves, so each frame only copies them and adds the trains.
 
+`labels()` in `map.js` gives each station name the best free place beside its station, off the tracks where it can. To stop names jumping from side to side while the map moves, it counts the exact length of track under each place, which changes smoothly, and a name keeps its place unless another is better by more than `STAY`. A name still moves to stay clear of the edge of the screen, straight to the side with room. A screen test counts these moves.
+
 Coordinates in `schedule.js` are metres from a point in the middle of the Bay. The constants for this are in both `tools/build_schedule.py` (`LAT0`, `LON0`, `R`) and the top of `map.js`, and they must match.
 
 ### Ride back

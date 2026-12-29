@@ -431,6 +431,43 @@ test('the guide fits the screen, and its close button stays in reach', async ({ 
   await expect(page.locator('#helpClose')).toBeInViewport({ ratio: 1 });
 });
 
+// Move the map in small steps and count how often each name changes its place beside its station.
+const nameMoves = (page, how) => page.evaluate(how => {
+  const { map } = BartMap, middle = map.getCenter(), draw = CanvasRenderingContext2D.prototype.fillText;
+  let seen = {};
+  CanvasRenderingContext2D.prototype.fillText = function (t, x, y) { if (y > 0 && y < innerHeight && x < innerWidth && x + this.measureText(t).width > 0) seen[t] = [x, y]; return draw.apply(this, arguments); };
+  const step = (center, zoom) => { map.jumpTo({ center, zoom }); seen = {}; BartMap.begin(); return { seen, zoom, q: map.project(middle) }; };
+  const moves = {}, start = how === 'zoom' ? 9 : 9.4;
+  step(middle, start);
+  let was = step([middle.lng + 1e-6, middle.lat], start);
+  for (let i = 1; i <= 200; i++) {
+    const far = i <= 100 ? i : 200 - i; // out and back
+    const now = how === 'zoom' ? step(middle, start + far / 100) : step([middle.lng + far * 0.001, middle.lat + far * 0.0004], start);
+    const k = 2 ** (now.zoom - was.zoom);
+    for (const t in now.seen) {
+      if (!was.seen[t]) continue;
+      const [x, y] = now.seen[t], [a, b] = was.seen[t];
+      if (Math.hypot(x - now.q.x - (a - was.q.x) * k, y - now.q.y - (b - was.q.y) * k) > 8) moves[t] = (moves[t] || 0) + 1;
+    }
+    was = now;
+  }
+  CanvasRenderingContext2D.prototype.fillText = draw;
+  return { names: Object.keys(was.seen).length, most: Math.max(0, ...Object.values(moves)), all: Object.values(moves).reduce((a, b) => a + b, 0) };
+}, how);
+
+test('station names keep their places while the map moves', async ({ page }) => {
+  await open(page);
+  await finished(page);
+  await page.evaluate(() => document.fonts.ready);
+  const drag = await nameMoves(page, 'drag');
+  expect(drag.names).toBeGreaterThan(10);
+  // A name may step aside at the edge of the screen and come back. Flipping from side to side is far more than this.
+  expect(drag.most, 'moves of one name in a drag').toBeLessThanOrEqual(3);
+  // Zooming changes how much room there is, so some names have to move, but not at every step.
+  const zoomed = await nameMoves(page, 'zoom');
+  expect(zoomed.most, 'moves of one name in a zoom').toBeLessThanOrEqual(10);
+});
+
 test('the guide names buttons as they are on the map', async ({ page }) => {
   await open(page);
   await page.selectOption('#station', 'EMBR');

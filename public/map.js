@@ -207,12 +207,35 @@
   const REST = ['19TH', '12TH'];
   const ORDERED = [...FIRST, ...REST, ...Object.keys(S.stations).filter(s => !FIRST.includes(s) && !REST.includes(s))];
 
+  // A name keeps its place beside the station while the map moves, unless another place is this much better: 4 is 16 pixels of track.
+  const STAY = 4;
+  let kept = {};
+
   function labels(p, w, r) {
     const boxes = [], hits = (x, y, bw, bh) => boxes.some(b => x < b[2] && x + bw > b[0] && y < b[3] && y + bh > b[1]);
-    // Labels keep off the tracks where they can.
-    const cells = new Set();
-    for (const c in paths) if (!hidden.has(c)) for (const q of paths[c].pts) cells.add((q.sx >> 3) + ',' + (q.sy >> 3));
-    const onTrack = (x, y, bw, bh) => { let n = 0; for (let i = x >> 3; i <= (x + bw) >> 3; i++) for (let j = y >> 3; j <= (y + bh) >> 3; j++) if (cells.has(i + ',' + j)) n++; return n; };
+    // Labels keep off the tracks where they can. This measures the track under a label by its length, which changes
+    // smoothly. Counting squares of the screen that hold track made names jump from side to side as the map moved.
+    const tracks = Object.keys(paths).filter(c => !hidden.has(c)).map(c => paths[c].pts);
+    // The stretches of track in or around a box, to measure several places near one station.
+    const tracksIn = (x, y, x2, y2) => {
+      const found = [];
+      for (const pts of tracks) for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        if ((a.sx > x || b.sx > x) && (a.sx < x2 || b.sx < x2) && (a.sy > y || b.sy > y) && (a.sy < y2 || b.sy < y2)) found.push([a.sx, a.sy, b.sx - a.sx, b.sy - a.sy]);
+      }
+      return found;
+    };
+    const onTrack = (near, x, y, bw, bh) => {
+      let sum = 0;
+      for (const [ax, ay, dx, dy] of near) {
+        let from = 0, to = 1; // the part of the stretch inside the box
+        for (const [d, low, high] of [[dx, x - ax, x + bw - ax], [dy, y - ay, y + bh - ay]]) {
+          if (d) { from = Math.max(from, Math.min(low / d, high / d)); to = Math.min(to, Math.max(low / d, high / d)); } else if (low > 0 || high < 0) to = 0;
+        }
+        if (to > from) sum += (to - from) * Math.hypot(dx, dy);
+      }
+      return sum;
+    };
     for (const id in at) for (const e of at[id].ends) boxes.push([e.x - r / 2 - 1, e.y - r / 2 - 1, e.x + r / 2 + 1, e.y + r / 2 + 1]);
     const fit = document.getElementById('fit').parentElement.getBoundingClientRect();
     boxes.push([fit.left - 4, fit.top - 4, fit.right + 4, fit.bottom + 4]);
@@ -225,15 +248,23 @@
       const s = at[id];
       if (!s) continue;
       const t = SHORT[id] || S.stations[id][0], tw = g.measureText(t).width;
-      if (s.x < -60 || s.x > W + 60 || s.y < -30 || s.y > H + 30) continue;
       const x0 = Math.min(s.ends[0].x, s.ends[1].x), x1 = Math.max(s.ends[0].x, s.ends[1].x), y0 = Math.min(s.ends[0].y, s.ends[1].y), y1 = Math.max(s.ends[0].y, s.ends[1].y), o = r / 2 + 5, my = (y0 + y1) / 2 - 8;
-      let best = null, bc = 9;
-      for (const [k, lx, ly] of [[0, x1 + o, my], [0.5, x0 - o - tw, my], [1, x1 + o, y1 + 2], [1, x1 + o, y0 - 18], [1, x0 - o - tw, y1 + 2], [1, x0 - o - tw, y0 - 18], [1.5, (x0 + x1 - tw) / 2, y0 - o - 16], [1.5, (x0 + x1 - tw) / 2, y1 + o]]) {
-        if (hits(lx, ly, tw, 16) || (s.x > 0 && s.x < W && (lx < 4 || lx + tw > W - 4))) continue;
-        const cost = k + onTrack(lx, ly + 2, tw, 12) * 2;
-        if (cost < bc) { bc = cost; best = [lx, ly]; }
+      const near = tracksIn(x0 - o - tw, y0 - o - 18, x1 + o + tw, y1 + o + 18);
+      // Stations off the screen get a place too, so that names on it don't move over when they come into view.
+      // Just off the screen a name stays put, because part of it can still be seen.
+      const inside = s.x > 0 && s.x < W, stay = !inside && s.x > -100 && s.x < W + 100 ? 99 : STAY;
+      let best = null, bc = 9, old = null, oc = 9 + stay;
+      for (const [i, [k, lx, ly]] of [[0, x1 + o, my], [0.5, x0 - o - tw, my], [1, x1 + o, y1 + 2], [1, x1 + o, y0 - 18], [1, x0 - o - tw, y1 + 2], [1, x0 - o - tw, y0 - 18], [1.5, (x0 + x1 - tw) / 2, y0 - o - 16], [1.5, (x0 + x1 - tw) / 2, y1 + o]].entries()) {
+        const edge = Math.min(lx, W - lx - tw); // room left between the name and the side of the screen
+        if (hits(lx, ly, tw, 16) || (inside && edge < 4)) continue;
+        // Near the edge, go straight to the side with room, not by way of a place that is soon cut off too.
+        const cost = k + onTrack(near, lx, ly + 2, tw, 12) / 4 + (inside && edge < tw && i !== kept[id] ? 6 : 0);
+        if (cost < bc) { bc = cost; best = [lx, ly, i]; }
+        if (i === kept[id] && cost < oc) { oc = cost; old = [lx, ly, i]; }
       }
+      if (old && oc <= bc + stay) best = old;
       if (!best) continue;
+      kept[id] = best[2];
       boxes.push([best[0] - 3, best[1], best[0] + tw + 3, best[1] + 16]);
       g.lineWidth = 4; g.strokeStyle = p.gap; g.strokeText(t, best[0], best[1] + 8);
       g.fillStyle = p.ink; g.fillText(t, best[0], best[1] + 8);
@@ -241,7 +272,7 @@
     g.textAlign = 'center';
     const text = (t, ll, color, halo) => {
       const q = map.project(ll), tw = g.measureText(t).width;
-      if (q.x < -40 || q.x > W + 40 || q.y < -10 || q.y > H + 10 || hits(q.x - tw / 2 - 4, q.y - 9, tw + 8, 18) || onTrack(q.x - tw / 2, q.y - 8, tw, 16)) return;
+      if (q.x < -40 || q.x > W + 40 || q.y < -10 || q.y > H + 10 || hits(q.x - tw / 2 - 4, q.y - 9, tw + 8, 18) || tracksIn(q.x - tw / 2, q.y - 8, q.x + tw / 2, q.y + 8).length) return;
       boxes.push([q.x - tw / 2 - 8, q.y - 11, q.x + tw / 2 + 8, q.y + 11]);
       if (halo) { g.lineWidth = 3; g.strokeStyle = p.halo; g.strokeText(t, q.x, q.y); }
       g.fillStyle = color; g.fillText(t, q.x, q.y);
@@ -334,7 +365,7 @@
 
   window.BartMap = {
     SHORT, map, begin, fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,
-    setHidden: s => { hidden = s; dirty = true; },
+    setHidden: s => { hidden = s; kept = {}; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
     onHover: fn => map.on('mousemove', e => { map.getCanvas().style.cursor = fn(e.point.x, e.point.y) ? 'pointer' : ''; }),
     // Bring a station into the clear part of the map, with the stops around it.
