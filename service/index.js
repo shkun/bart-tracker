@@ -1,5 +1,6 @@
-// The live feed for the public map. It asks BART at most once every 20 seconds, only when a map is open or Google
-// checks /health, and shares each answer with everyone. Runs on Google Cloud Run.
+// The live feed for the public map. It asks BART at most once every 20 seconds, only when a map is open, a
+// reminder is waiting or Google checks /health, and shares each answer with everyone. It also sends the Time to leave
+// messages. Runs on Google Cloud Run.
 const http = require('http');
 const zlib = require('zlib');
 
@@ -64,6 +65,15 @@ async function health() {
   return { ok: false, state: stuck ? 'BART has not updated its departures since ' + d.root.time : problem };
 }
 
+// Time to leave messages need a key to send them with and a queue to wait in. Without those the feed does the rest.
+const { PUSH_KEY, TASKS_QUEUE } = process.env;
+const Reminders = PUSH_KEY && TASKS_QUEUE && require('./reminders.js');
+let self = ''; // the feed's own address, as Google passes it on
+const reminders = Reminders && Reminders.create({
+  departures, push: require('./push.js').create(PUSH_KEY, process.env.CONTACT || SITE), also: process.env.PUSH_ALSO,
+  tasks: require('./tasks.js').create(TASKS_QUEUE, () => self),
+});
+
 const server = http.createServer(async (req, res) => {
   const send = (code, body) => {
     res.writeHead(code, {
@@ -72,8 +82,17 @@ const server = http.createServer(async (req, res) => {
     });
     res.end(zlib.gzipSync(JSON.stringify(body)));
   };
-  if (req.method !== 'GET') return send(405, { error: 'Only GET works here' });
   const path = req.url.split('?')[0];
+  if (reminders && /^\/(push-key$|reminders\b|remind$)/.test(path)) {
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': SITE, 'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }); return res.end(); }
+    if (path !== '/remind' && req.method !== 'GET' && SITE !== '*' && req.headers.origin !== SITE) return send(403, { error: 'Not from the map' });
+    try {
+      self = process.env.SELF || 'https://' + req.headers.host;
+      const a = await reminders.handle(req.method, path, await Reminders.sent(req));
+      return a ? send(a.code, a.body) : send(404, { error: 'Not found' });
+    } catch (e) { console.error('A reminder failed:', e.message); return send(500, { error: 'Try again' }); } // Google tries again too
+  }
+  if (req.method !== 'GET') return send(405, { error: 'Only GET works here' });
   if (path === '/health') { const h = await health(); return send(h.ok ? 200 : 503, h); }
   if (path !== '/etd') return send(404, { error: 'Not found' });
   const d = await departures();

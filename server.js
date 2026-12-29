@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const Push = require('./service/push.js'), Reminders = require('./service/reminders.js');
 
 const PORT = process.env.PORT || 5173;
 // Only this computer can open the map, unless it is started with --phone.
@@ -25,6 +26,12 @@ async function departures() {
   return pending;
 }
 
+// Time to leave messages, as the public feed sends them. Here they wait in this process, so they stop when it does.
+const reminders = Reminders.create({
+  departures: () => departures().then(d => ({ at: d.at, root: d.data.root }), () => null),
+  push: Push.create(Push.newKey(), 'https://github.com/shkun/bart-tracker'), tasks: Reminders.timers(body => reminders.run(body)),
+});
+
 http.createServer(async (req, res) => {
   const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-cache' }); res.end(body); };
   let name;
@@ -37,6 +44,11 @@ http.createServer(async (req, res) => {
       console.error('Could not get live departures:', e.message, e.cause ? `(${e.cause.code || e.cause.message})` : '');
       return send(502, 'application/json', JSON.stringify({ error: e.message }));
     }
+  }
+  if (/^\/api\/(push-key$|reminders\b)/.test(name)) {
+    let a = null;
+    try { a = await reminders.handle(req.method, name.slice(4), await Reminders.sent(req)); } catch (e) { console.error('A reminder failed:', e.message); a = { code: 500, body: { error: 'Try again' } }; }
+    if (a) return send(a.code, 'application/json', JSON.stringify(a.body));
   }
   const file = path.join(ROOT, name === '/' ? 'index.html' : name);
   if (!file.startsWith(ROOT + path.sep)) return send(403, 'text/plain', 'Forbidden');

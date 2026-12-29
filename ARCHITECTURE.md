@@ -19,6 +19,7 @@ flowchart LR
   subgraph Google Cloud
     SM[Secret Manager: bart-api-key] --> FEED[Cloud Run: bart-feed]
     MON[Cloud Monitoring] -->|health check every 15 min| FEED
+    TASKS[Cloud Tasks: bart-reminders] <-->|waiting reminders| FEED
   end
   subgraph GitHub
     JOB[Weekly timetable job] --> MAIN[main branch]
@@ -28,10 +29,11 @@ flowchart LR
   GTFS -->|every Monday| JOB
   PAGES -->|page, map files, timetable| B[Visitor's browser]
   FEED -->|departures| B
+  FEED -->|Time to leave message| PUSH[Push service of Apple, Google, Mozilla or Microsoft] --> B
   MON -->|email when it fails and recovers| OWNER[Maintainer]
 ```
 
-There is no database, no user accounts and no visitor tracking. Visitors' choices, such as their station, stay in their browser's `localStorage`.
+There is no database, no user accounts and no visitor tracking. Visitors' choices, such as their station, stay in their browser's `localStorage`. The one exception is a waiting Time to leave reminder, which the feed holds until it is over.
 
 ### Rules to keep
 
@@ -49,6 +51,10 @@ There is no database, no user accounts and no visitor tracking. Visitors' choice
 | `trains.js` | Works out where every train is. It doesn't touch the page, so Node can test it. |
 | `rideback.js` | Works out where you can change to your train home. It doesn't touch the page either. |
 | `rideview.js` | Shows the Ride back section. |
+| `leave.js` | Works out when to leave for a train, and follows that train. It doesn't touch the page either. |
+| `leaveview.js` | Shows the Time to leave section, the reminder that is waiting and the message. |
+| `pushes.js` | Asks the feed to send the message to this device when the map is closed. |
+| `sw.js` | A service worker. Shows a message from the feed, with the map open or closed. It does nothing else, and keeps no files. |
 | `map.js` | Draws the base map, lines, stations, labels and trains (`window.BartMap`). |
 | `config.js` | The feed's address (`window.BART_FEED`). |
 | `app.js` | Gets departures, runs the animation and handles the panel. |
@@ -59,7 +65,7 @@ There is no database, no user accounts and no visitor tracking. Visitors' choice
 
 BART doesn't publish train GPS, only whole minutes until each train reaches each station. The rest is worked out in `trains.js`:
 
-1. `app.js` reads the feed every 20 seconds while the page is visible. On `https` it reads `BART_FEED`; on `http` it reads `api/etd` from the local `server.js`.
+1. `app.js` reads the feed every 20 seconds while the page is visible or a Time to leave reminder is waiting. On `https` it reads `BART_FEED`; on `http` it reads `api/etd` from the local `server.js`.
 2. `parseEtd` turns the answer into a list of departures for each station.
 3. `fromBoards` joins up entries that belong to one train. It subtracts the timetable's running time from each entry, so entries for the same train give about the same start time.
 4. `merge` matches these trains with the ones already on the map, so each keeps its identity and glides instead of jumping.
@@ -82,25 +88,40 @@ Coordinates in `schedule.js` are metres from a point in the middle of the Bay. T
 
 BART's whole minutes make every arrival a window with an earliest and a latest time. `rideback.js` narrows the windows as new answers come in. A change is "safe" if it works even when the train out is as late, and the train home as early, as the windows allow. It needs 1 minute, or 2 where the directions aren't known to share a platform. The stations that share one are listed in `SHARED`; that list comes from Wikipedia and nycsubway.org, not from BART.
 
+### Time to leave
+
+A rider picks a station, a destination and a walking time, and gets a reminder for the next train they can catch. They can also choose a later train. Either way the reminder follows its train as BART's times change.
+
+- **When:** `leave.js` takes the earliest time the train can arrive (from the windows in `rideback.js`), less the walk, less 1 minute. As BART rounds to whole minutes, that leaves 1 to 2 minutes to spare.
+- **"You'd miss it":** the latest train that is out of reach even when leaving now (`can` is `no`) is shown without a button. Earlier ones are left out.
+- **Which train:** `rideback.js` numbers the trains it follows. After a reload the numbers start again, so the reminder takes the train on the same route that is due within 5 minutes of the time it had.
+- **Moving on:** a reminder for the next train (`next`) changes trains in `advance`, until the rider has been told to leave: when its train is gone or can't be caught any more, or when a sooner train becomes late enough to catch. The card says why. A train the rider chose is never swapped.
+- **If it is too late:** when the train can't be caught and there is no other to move to, or the rider chose it, the message says so instead of "Leave now".
+- **If the train disappears:** once BART has left it out for a minute, it counts as gone. If the reminder can't move on, the rider is told that it may be canceled. In the last minute before it is due, a missing train is taken to have arrived.
+- **If live data stops:** the reminder keeps its last known time, and the message says so. This includes BART repeating an old answer, which `app.js` doesn't pass on.
+- **At most two messages:** the first is "Leave now". Once the rider can't catch that train by leaving now (at least a minute later), the second gives the next train, unless BART lists none or they pressed "I've left". If the train is canceled in between, the second message says that instead.
+- **When it ends:** the reminder goes away when its train has left the station. It never moves to a later train after "Leave now".
+- **How the message arrives:** on the page while it is open, and from the feed as a notification where the browser allows it (see [Messages to a closed phone](#messages-to-a-closed-phone)). Without the feed's message, the open page shows a notification itself if it may. While a reminder is waiting, a page in the background keeps reading the feed every 20 seconds, though browsers may slow that down to about once a minute.
+
 ### How it works, the riders' guide
 
 The "?" button opens a `<dialog>` whose text is written in `index.html`; `app.js` only opens and closes it. Update the text when what riders see changes, including the "Safe" and "Tight" rules, the 20 seconds between updates and what is saved on the device. Button names in `<b class="ui">` must match the real ones, and a screen test checks that. Nothing checks the rest.
 
 ### Saved in the browser
 
-`station`, `tab`, `hiddenLines`, `linesFolded`, `stopFolded`, `departuresTo`, `wayHome` and `wayHomes`. Location is used in the page to find the nearest station and is not sent or saved. The chosen station is saved.
+`station`, `tab`, `hiddenLines`, `linesFolded`, `stopFolded`, `departuresTo`, `wayHome`, `wayHomes`, `leave` (destination and walking time for each station) and `reminder` and `pushed` (the reminder, and the number the feed gave it; removed once the train has gone or the rider cancels). Location is used in the page to find the nearest station and is not sent or saved. The chosen station is saved.
 
 ## The local server (`server.js`)
 
-For development only; the public site doesn't use it. It serves `public/` and answers `api/etd` in the same shape as the feed, asking BART at most every 15 seconds.
+For development only; the public site doesn't use it. It serves `public/` and answers `api/etd` in the same shape as the feed, asking BART at most every 15 seconds. It also sends Time to leave messages, with a key it makes at each start and with the reminders kept in memory, so they are lost when it stops.
 
 ## The feed on Google Cloud
 
 ### What it does
 
-`service/index.js` has no dependencies and answers two addresses. `GET /etd` is for the map and gives `{ ageMs, root }`: `root` is BART's answer unchanged and `ageMs` is how old it is. `GET /health` is for the alert, described below.
+`service/index.js` has no dependencies. Two of its addresses are about departures; the rest are for [messages](#messages-to-a-closed-phone). `GET /etd` is for the map and gives `{ ageMs, root }`: `root` is BART's answer unchanged and `ageMs` is how old it is. `GET /health` is for the alert, described below.
 
-- It asks BART only when a visitor or the health check asks, and at most once every 20 seconds. Failed tries count, so an outage at BART doesn't cause more requests.
+- It asks BART only when a visitor, a waiting reminder or the health check needs it, and at most once every 20 seconds. Failed tries count, so an outage at BART doesn't cause more requests.
 - If BART fails, it keeps giving the last answer for up to 3 minutes, then answers 503 and the map uses the timetable.
 - The last answer is only in memory. A new instance starts empty and asks BART again.
 - Browsers let only pages from the site in `ALLOW_ORIGIN` read it. That isn't access control: the feed is public, and anyone can open its address directly.
@@ -113,17 +134,38 @@ For development only; the public site doesn't use it. It serves `public/` and an
 |---|---|---|
 | Cloud Run service | `bart-feed` | Region `us-west1`, open to the public, 0 to 1 instances, 1 CPU, 256 MiB, up to 500 requests at once, 30-second timeout |
 | Secret | `bart-api-key` | In Secret Manager. The service gets the latest version as `BART_API_KEY`. |
-| Account that runs the feed | `bart-feed-run` | A service account that can read that one secret and has no other role from the script |
+| Secret | `bart-push-key` | The key that signs Time to leave messages. The script makes it once. With another key, reminders that are waiting are lost, and each phone signs up again with its next reminder. |
+| Task queue | `bart-reminders` | In Cloud Tasks, `us-west1`. Holds the reminders that are waiting. |
+| Account that runs the feed | `bart-feed-run` | A service account that can read those two secrets and add, list and delete tasks in that queue. It has no other role from the script. |
 | Account that builds the feed | `bart-feed-build` | A service account with the `run.builder` role on the project |
 | Container images | `cloud-run-source-deploy` | An Artifact Registry repository that Google creates when it builds from source |
 | Uptime check | `BART feed` | In Cloud Monitoring. Opens `/health` every 15 minutes from Oregon, Iowa and Virginia. |
 | Alert | `BART feed is failing` | Emails when the check fails twice in a row, and again when it recovers |
 | Email address for alerts | `BART feed alerts` | A notification channel. The address is only in Google Cloud, because this repository is public. |
-| APIs turned on | | Cloud Run, Cloud Build, Artifact Registry, Secret Manager, Cloud Monitoring, IAM |
+| APIs turned on | | Cloud Run, Cloud Build, Artifact Registry, Secret Manager, Cloud Tasks, Cloud Monitoring, IAM |
 
 There is no Dockerfile. Google Cloud's buildpacks build the container, with the Node version from `service/package.json`.
 
 **Keep it at one instance.** The 20-second limit is kept in memory, so two instances would ask BART twice as often. The limit also caps the cost. Google may briefly run a second instance during a deploy or a traffic spike, which does no harm.
+
+### Messages to a closed phone
+
+There is still no database. A waiting reminder is one task in Cloud Tasks, which holds the phone's push address (an anonymous one made by its browser), the trip and the walking time. `service/reminders.js` handles it:
+
+1. The page gets the public key from `GET /push-key`, signs up with the browser's push service, and sends the reminder to `POST /reminders`. It gets back a number that only it knows.
+2. The feed schedules a task that calls `POST /remind` halfway to the time to leave, 5 minutes later at most. This also wakes the feed if it is asleep.
+3. Each time, the feed looks at the shared departures and applies the map's own rules (`leave.js`). It then sends a message, or schedules the next look.
+4. After the last message, when the train has left, or when the page asks for `DELETE /reminders/NUMBER`, nothing is scheduled any more and nothing is left.
+
+- **BART requests don't grow with reminders.** They use the same answer as the map, at most one every 20 seconds.
+- **Tasks are signed,** so `/remind` ignores anything the feed didn't schedule itself.
+- **Messages only go to the push services in `push.js`,** so nobody can use the feed to send requests elsewhere. The words come from the feed, not from the request.
+- **Limits:** 60 new reminders a minute from everyone together, and trains up to 4 hours ahead.
+- **`push.js` follows RFC 8291 and 8292** without a package. The example in RFC 8291 is one of the tests.
+- **The feed has its own copy of the timetable,** made by the deploy script from `public/`. It is used only for running times between stations, so an older one does little harm. Run the script again after a big timetable change.
+- **Cost:** Cloud Tasks gives 1 million operations a month free (checked December 2026). A reminder uses a few dozen at most, and canceling one also counts one for each reminder that is waiting.
+
+If the feed was deployed without the key or the queue, `/push-key` answers 404 and the map tells riders to keep the page open.
 
 ### The alert
 
@@ -199,7 +241,7 @@ The job keeps the line shapes it already has. If BART changes a route's shape wi
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Train positions, Ride back, the feed and its deploy script, with a stand-in for Google Cloud |
+| `npm test` | Train positions, Ride back, Time to leave and its messages, the feed and its deploy script, with a stand-in for Google Cloud |
 | `npm run test:timetable` | The timetable update and its checks |
 | `npm run test:screen` | The page in real browsers, with recorded departures from `tools/screen/departures.json` |
 
@@ -211,6 +253,7 @@ No test contacts BART. On GitHub the screen tests also run in Safari's engine.
 |---|---|
 | An email says "BART feed is failing" | Open the feed's address with `/health` in place of `/etd`. `state` gives the reason. Then do the same as for the next line. |
 | The panel says "Live data is unavailable" | Open the address in `public/config.js`. A 503 means BART isn't answering or refuses the key: read the feed's log. No answer at all means a problem with Cloud Run or its billing. If departures do show, look at `time` near the start: if it is minutes old, BART has stopped updating. Otherwise look in the browser's console, where a refused origin appears. |
+| Time to leave messages don't arrive | Open the feed's address with `/push-key` in place of `/etd`. A 404 means the script hasn't been run since messages were added. Otherwise read the feed's log, and look at the `bart-reminders` queue in Cloud Tasks. |
 | An issue called "BART timetable update needs a look" | It gives the reason and links to the run. The live map is still on its old timetable. After fixing the cause, run the job by hand from the Actions tab. |
 | A merged change isn't on the site | Look at "Publish the map" in the Actions tab. Browsers may also keep old files for about 10 minutes. |
 | A change broke the live map | Revert it with a pull request. Merging that publishes the earlier version. |
@@ -229,5 +272,7 @@ The timetable job refuses these on purpose, because the map has to change too:
 
 ## Known gaps
 
+- Time to leave messages can be late or lost: that is up to the phone and its push service. On an iPhone they need the map on the Home Screen.
+- The feed's Cloud Tasks setup was written and tested with a stand-in for Google Cloud, before anyone ran it for real.
 - The scripts that made `bay.pmtiles`, `dem/` and `places.js` are not in this repository. Updating streets, hills or place names means building those files again from Overture Maps and Terrain Tiles.
 - The `start-this-ride` branch keeps an earlier Ride back that could follow a trip as you took it. It is kept on purpose, so don't delete it.

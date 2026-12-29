@@ -18,6 +18,11 @@ case "$*" in
   "monitoring uptime create"*) touch check ;;
   "monitoring policies list"*) if [ -f policy ]; then echo "BART feed is failing,projects/p/alertPolicies/33"; fi ;;
   "monitoring policies create"*) for a; do case $a in --policy=*) echo "\${a#--policy=}" > policy ;; esac; done ;;
+  "secrets versions list bart-push-key"*) if [ -f pushkey ]; then echo 1; fi ;;
+  "secrets versions add bart-push-key"*) cat > pushkey ;;
+  "tasks queues describe"*) [ -f queue ] ;;
+  "tasks queues create"*) touch queue ;;
+  "run deploy"*) for a; do case $a in --source=*) (cd "\${a#--source=}" && find . -type f | sort) > source; node -e 'require(process.argv[1] + "/reminders.js")' "\${a#--source=}" || exit 1 ;; esac; done ;;
   "secrets versions list"*) echo 1 ;;
   "run services describe"*) echo https://feed.example ;;
 esac
@@ -33,7 +38,7 @@ function setup(t) {
     fs.rmSync(path.join(dir, 'log'), { force: true });
     const r = spawnSync('bash', [path.join(__dirname, 'deploy.sh'), 'p', ...args], { input, encoding: 'utf8', env: { ...process.env, FAKE: dir, PATH: dir + path.delimiter + process.env.PATH } });
     const read = f => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
-    return { ...r, log: read('log'), policy: read('policy') };
+    return { ...r, log: read('log'), policy: read('policy'), pushkey: read('pushkey'), source: read('source') };
   };
 }
 
@@ -47,6 +52,20 @@ test('the first run sets up the check and an alert that also emails on recovery'
   assert.deepEqual(policy.alertStrategy.notificationPrompts, ['OPENED', 'CLOSED']);
   assert.deepEqual(policy.notificationChannels, ['projects/p/notificationChannels/11']);
   assert.match(policy.conditions[0].conditionThreshold.filter, /check_id="22"/);
+});
+
+test('it sets up the messages: a key of their own, a queue, and the files they need', t => {
+  const run = setup(t), r = run([], 'me@example.com\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(require('./push.js').create(r.pushkey, 'https://map.example').publicKey.length > 80);
+  assert.match(r.log, /tasks queues create bart-reminders --location=us-west1/);
+  assert.match(r.log, /queues add-iam-policy-binding bart-reminders .*bart-feed-run@.*cloudtasks\.enqueuer/);
+  assert.match(r.log, /run deploy .*PUSH_KEY=bart-push-key:latest .*TASKS_QUEUE=projects\/p\/locations\/us-west1\/queues\/bart-reminders/);
+  assert.deepEqual(r.source.trim().split('\n'), ['./index.js', './map/leave.js', './map/rideback.js', './map/schedule.js', './map/trains.js', './package.json', './push.js', './reminders.js', './tasks.js']);
+  assert.doesNotMatch(r.log + r.stdout, /PRIVATE KEY/);
+  const again = run([], '');
+  assert.equal(again.pushkey, r.pushkey);
+  assert.doesNotMatch(again.log, /queues create|versions add/);
 });
 
 test('running it again asks nothing and adds no second check or alert', t => {

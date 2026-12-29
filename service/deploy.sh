@@ -12,6 +12,7 @@ REGION=us-west1 # Oregon: the nearest region with a free allowance
 NAME=bart-feed
 RUN_AS=$NAME-run@$PROJECT.iam.gserviceaccount.com
 BUILD_AS=$NAME-build@$PROJECT.iam.gserviceaccount.com
+QUEUE=bart-reminders
 cd "$(dirname "$0")"
 g() { gcloud --project="$PROJECT" --quiet "$@"; }
 # Google can take a minute or two to notice a new account or permission.
@@ -19,16 +20,16 @@ again() { local i; for i in 1 2 3; do "$@" && return; echo "  Waiting for Google
 # Finds what an earlier run made: named VALUE FIELD LIST-COMMAND... prints the name of the item whose FIELD is VALUE.
 named() { local value=$1 field=$2; shift 2; g "$@" --format="csv[no-heading]($field,name)" | awk -F, -v v="$value" '$1 == v { n = $2 } END { print n }'; }
 
-echo "1/6 Turning on the Google Cloud services it uses"
-g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com monitoring.googleapis.com iam.googleapis.com
+echo "1/7 Turning on the Google Cloud services it uses"
+g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com monitoring.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
 
-echo "2/6 Creating two limited accounts: one runs the feed, one builds it"
+echo "2/7 Creating two limited accounts: one runs the feed, one builds it"
 for who in run build; do
   g iam service-accounts describe "$NAME-$who@$PROJECT.iam.gserviceaccount.com" >/dev/null 2>&1 || g iam service-accounts create "$NAME-$who" --display-name="BART feed ($who)"
 done
 again g projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$BUILD_AS" --role=roles/run.builder --condition=None >/dev/null
 
-echo "3/6 Storing the BART key in Secret Manager"
+echo "3/7 Storing the BART key in Secret Manager"
 g secrets describe bart-api-key >/dev/null 2>&1 || g secrets create bart-api-key --replication-policy=automatic
 if [ "${2:-}" = --new-key ] || [ -z "$(g secrets versions list bart-api-key --filter=state=ENABLED --format='value(name)')" ]; then
   read -rsp "Paste your BART API key and press Enter (it stays hidden): " KEY; echo
@@ -39,7 +40,7 @@ if [ "${2:-}" = --new-key ] || [ -z "$(g secrets versions list bart-api-key --fi
 fi
 again g secrets add-iam-policy-binding bart-api-key --member="serviceAccount:$RUN_AS" --role=roles/secretmanager.secretAccessor >/dev/null
 
-echo "4/6 Choosing where alerts go if the feed fails"
+echo "4/7 Choosing where alerts go if the feed fails"
 channel() { named "$NAME" userLabels.app beta monitoring channels list; }
 # The address stays in Google Cloud. Don't write it here: this repository is public.
 CHANNEL=$(again channel)
@@ -55,16 +56,37 @@ if [ -z "$CHANNEL" ] || [ "${2:-}" = --new-email ]; then
   fi
 fi
 
-echo "5/6 Building and starting the feed (a few minutes the first time)"
+echo "5/7 Setting up Time to leave messages: a key to send them with, and a queue where they wait"
+g secrets describe bart-push-key >/dev/null 2>&1 || g secrets create bart-push-key --replication-policy=automatic
+# Made once and kept: with another key, phones would have to sign up again.
+if [ -z "$(g secrets versions list bart-push-key --filter=state=ENABLED --format='value(name)')" ]; then
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | g secrets versions add bart-push-key --data-file=-
+fi
+again g secrets add-iam-policy-binding bart-push-key --member="serviceAccount:$RUN_AS" --role=roles/secretmanager.secretAccessor >/dev/null
+g tasks queues describe "$QUEUE" --location="$REGION" >/dev/null 2>&1 ||
+  again g tasks queues create "$QUEUE" --location="$REGION" --max-attempts=5 --min-backoff=5s --max-backoff=30s --max-concurrent-dispatches=50
+for role in enqueuer viewer taskDeleter; do
+  again g tasks queues add-iam-policy-binding "$QUEUE" --location="$REGION" --member="serviceAccount:$RUN_AS" --role="roles/cloudtasks.$role" >/dev/null
+done
+
+# Only one folder goes to Google Cloud, so put the map's files that the reminders use in it.
+SOURCE=$(mktemp -d)
+trap 'rm -rf "$SOURCE"' EXIT
+mkdir "$SOURCE/map"
+cp package.json index.js reminders.js push.js tasks.js "$SOURCE"
+cp ../public/{schedule,trains,rideback,leave}.js "$SOURCE/map"
+
+echo "6/7 Building and starting the feed (a few minutes the first time)"
 # One copy at most: that is what keeps it to one request to BART every 20 seconds, and caps the cost.
-again g run deploy "$NAME" --source=. --region="$REGION" --allow-unauthenticated \
+again g run deploy "$NAME" --source="$SOURCE" --region="$REGION" --allow-unauthenticated \
   --service-account="$RUN_AS" --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_AS" \
-  --set-secrets=BART_API_KEY=bart-api-key:latest --set-env-vars="ALLOW_ORIGIN=$SITE" \
+  --set-secrets=BART_API_KEY=bart-api-key:latest,PUSH_KEY=bart-push-key:latest \
+  --set-env-vars="ALLOW_ORIGIN=$SITE,TASKS_QUEUE=projects/$PROJECT/locations/$REGION/queues/$QUEUE" \
   --min=0 --max=1 --max-instances=1 --concurrency=500 --cpu=1 --memory=256Mi --timeout=30
 
 URL=$(g run services describe "$NAME" --region="$REGION" --format='value(status.url)')
 
-echo "6/6 Setting up the check and the alert"
+echo "7/7 Setting up the check and the alert"
 # Google opens /health every 15 minutes from three places. The alert opens once two or more of them have failed for
 # 15 minutes, which takes two rounds, and it emails again when they pass.
 check() { named "BART feed" displayName monitoring uptime list-configs; }

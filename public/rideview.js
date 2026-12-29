@@ -1,10 +1,9 @@
 // The "Ride back" section of the station card: the choices and the advice.
 (function () {
-  // tools: el, bubble, label, NAMES, ENDS (from app.js)
-  function create(S, model, tools) {
+  // R: RideBack, kept up to date by app.js. tools: el, bubble, label, NAMES, ENDS (from app.js)
+  function create(S, R, tools) {
     const { el, bubble, label, NAMES, ENDS } = tools;
     const $ = id => document.getElementById(id);
-    const R = window.RideBack.create(S, model);
     const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
     const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* no storage */ } };
 
@@ -87,7 +86,6 @@
 
     let drawn = '';
     return {
-      update: R.update,
       onChange(fn) { onChange = fn; },
       draw(id, now, live) {
         station = id;
