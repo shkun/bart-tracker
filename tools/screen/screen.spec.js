@@ -718,9 +718,12 @@ test('the bar moves the panel up and down on a phone, a step at a time, whatever
   await drag(-120);
   await expect(lines).toBeVisible();
   await expect.poll(height).toBeGreaterThan(0.6);
-  await page.click('#fold');
+  // Folding the list makes the panel small again at once, also for a station chosen in the same moment.
+  await page.evaluate(() => {
+    document.querySelector('#fold').click();
+    const s = document.querySelector('#station'); s.value = 'EMBR'; s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   // With a station: half, tall and back, then folded.
-  await page.selectOption('#station', 'EMBR');
   await expect.poll(height).toBeLessThan(0.47);
   await drag(-150);
   await expect.poll(height).toBeGreaterThan(0.7);

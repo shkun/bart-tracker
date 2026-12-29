@@ -139,7 +139,7 @@
     try { saved = localStorage.getItem(key); } catch { /* no storage */ }
     fold(key, saved ? saved === '1' : FOLDS[key][2]);
     $(FOLDS[key][0]).onclick = () => {
-      keepFold(key, !isFolded(key)); panel();
+      keepFold(key, !isFolded(key)); panel(); lower();
     };
   }
   function keepFold(key, on) {
@@ -323,6 +323,7 @@
   const side = $('side'), pull = $('pull');
   let from = null, pulled = false; // where a finger took hold of the bar, and whether it moved
   function setTall(on) { side.classList.toggle('tall', on); nameBar(); }
+  const lower = () => { if (side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); }; // a tall panel with nothing more to show
   const fitsNow = () => side.scrollHeight <= side.clientHeight + 1; // 1 for rounding
   // What the next step up or down does, or null if there is none.
   function step(up) {
@@ -375,7 +376,7 @@
   const fits = new ResizeObserver(() => requestAnimationFrame(() => {
     if (from) return;
     side.classList.toggle('fits', fitsNow());
-    if (side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); // nothing more to show
+    lower();
     nameBar();
   }));
   for (const e of [$('side'), ...$('side').children]) fits.observe(e);
