@@ -44,7 +44,14 @@ const board = page => page.locator('#board');
 const remind = page => page.locator('#leaveTrains').getByRole('button', { name: /^Remind me/ });
 async function open(page) { await page.goto('/'); await expect(status(page)).toContainText('live from BART'); }
 // Wait until the map has moved and loaded.
-const finished = page => expect.poll(() => page.evaluate(() => !BartMap.map.isMoving() && BartMap.map.areTilesLoaded()), { timeout: 20e3 }).toBe(true);
+// If it never does, the failure says what it was waiting for: Safari's engine once hung here on GitHub.
+const finished = page => expect.poll(() => page.evaluate(() => {
+  const { map } = BartMap;
+  if (map.isMoving()) return 'moving';
+  if (map.areTilesLoaded()) return 'finished';
+  const parts = performance.getEntriesByType('resource').filter(r => r.name.includes('/data/'));
+  return `waiting for ${Object.keys(map.getStyle().sources).filter(s => !map.isSourceLoaded(s))}, page ${document.visibilityState}, ${parts.length} pieces came, the last after ${Math.round(Math.max(0, ...parts.map(r => r.responseEnd)))} of ${Math.round(performance.now())} ms`;
+}), { timeout: 20e3 }).toBe('finished');
 async function reopen(page) { await finished(page); await page.reload(); await expect(status(page)).not.toHaveText('Connecting to BART'); }
 const zoom = page => page.evaluate(() => BartMap.map.getZoom());
 
@@ -713,6 +720,7 @@ test('the train card is only redrawn when it changes', async ({ page }) => {
   await page.addInitScript(() => { let map; Object.defineProperty(window, 'BartMap', { get: () => map, set(m) { const draw = m.drawTrains; m.drawTrains = (list, ...more) => { window.onMap = list; draw(list, ...more); }; map = m; } }); });
   await open(page);
   await finished(page);
+  await page.waitForFunction(() => window.onMap?.some(t => t.color === 'YELLOW')); // zoomed out, trains are drawn a few times a second
   const [x, y] = await page.evaluate(() => { const t = onMap.find(t => t.color === 'YELLOW' && t.x > 60 && t.x < innerWidth - 70 && t.y > 80 && document.elementFromPoint(t.x, t.y).tagName === 'CANVAS' && !onMap.some(o => o !== t && Math.hypot(o.x - t.x, o.y - t.y) < 12)); return [t.x, t.y]; });
   await page.mouse.click(x, y);
   await expect(page.locator('#train')).toBeVisible();
