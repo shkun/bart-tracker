@@ -205,12 +205,13 @@ test('reminds you when to leave for the train you chose', async ({ page, feed })
   await notifications(page, 'granted');
   await openLeave(page);
   // Dublin trains are 1, 19 and 38 minutes away. A later one is only listed at stations before this one so far.
-  await expect(page.locator('#leaveTrains')).toContainText('One train leaves before you can get there.');
+  await expect(page.locator('#leaveTrains')).toContainText(/^Dublin\/PleasantonTrain (now|in 1 min), 8 min walkYou'd miss it/);
   await expect(page.locator('#leaveTrains .next')).toContainText(/Next train you can catchLeave in 9 minDublin\/Pleasanton reaches Embarcadero in 1[89] min/);
-  await expect(page.locator('#leaveTrains li')).toHaveText([/Leave in 28 min, train in 3[78] min/, /Leave in 4\d min/]);
+  await expect(page.locator('#leaveTrains .missed button')).toHaveCount(0);
+  await expect(page.locator('#leaveTrains ol:not(.missed) li')).toHaveText([/Leave in 28 min, train in 3[78] min/, /Leave in 4\d min/]);
   await remind(page).first().click();
   await expect(page.locator('#reminder')).toContainText('Leave in 9 min');
-  await expect(page.locator('#leaveTrains li').first().getByRole('button')).toHaveText('Reminder set');
+  await expect(page.locator('#leaveTrains li').getByRole('button').first()).toHaveText('Reminder set');
   // It stays when you look at something else, and through a reload.
   await page.click('#clear');
   await reopen(page);
@@ -363,6 +364,13 @@ test('a reminder can be canceled, and a longer walk moves it', async ({ page }) 
   await expect(page.locator('#reminder')).toBeHidden();
   await expect(page.locator('#walk')).toHaveValue('12');
   await expect(page.locator('#leaveTo')).toHaveValue('DUBL');
+});
+
+test('shows the last train that is out of reach, and only that one', async ({ page }) => {
+  await openLeave(page);
+  await page.selectOption('#walk', '25');
+  await expect(page.locator('#leaveTrains .missed li')).toHaveText([/Train in 1[89] min, 25 min walkYou'd miss it$/]);
+  await expect(page.locator('#leaveTrains .next')).toContainText('Leave in 11 min');
 });
 
 test('shows an example of the message', async ({ page }) => {

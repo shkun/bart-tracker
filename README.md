@@ -52,7 +52,7 @@ Browsers share location only with secure pages, so "Use my location" shows at ht
 
 ## Time to leave
 
-Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. It shows when to leave for the next direct train you can catch. Press "Remind me" and a message tells you when to go. If that train runs late, so does the message. If it's canceled or you can't catch it any more, the reminder moves to the next one. You can also choose a later train, and the reminder then stays with it.
+Choose your station, open "Time to leave", and choose where you're going and how long your walk to the station is. It shows when to leave for the next direct train you can catch, and above that the last one you'd miss even if you left now. Press "Remind me" and a message tells you when to go. If that train runs late, so does the message. If it's canceled or you can't catch it any more, the reminder moves to the next one. You can also choose a later train, and the reminder then stays with it.
 
 If you haven't left once that train is out of reach, one more message gives you the next one, and that is the last. The reminder goes away when its train has left the station.
 

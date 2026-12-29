@@ -93,6 +93,7 @@ BART's whole minutes make every arrival a window with an earliest and a latest t
 A rider picks a station, a destination and a walking time, and gets a reminder for the next train they can catch. They can also choose a later train. Either way the reminder follows its train as BART's times change.
 
 - **When:** `leave.js` takes the earliest time the train can arrive (from the windows in `rideback.js`), less the walk, less 1 minute. As BART rounds to whole minutes, that leaves 1 to 2 minutes to spare.
+- **"You'd miss it":** the latest train that is out of reach even when leaving now (`can` is `no`) is shown without a button. Earlier ones are left out.
 - **Which train:** `rideback.js` numbers the trains it follows. After a reload the numbers start again, so the reminder takes the train on the same route that is due within 5 minutes of the time it had.
 - **Moving on:** a reminder for the next train (`next`) changes trains in `advance`, until the rider has been told to leave: when its train is gone or can't be caught any more, or when a sooner train becomes late enough to catch. The card says why. A train the rider chose is never swapped.
 - **If it is too late:** when the train can't be caught and there is no other to move to, or the rider chose it, the message says so instead of "Leave now".

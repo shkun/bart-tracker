@@ -65,6 +65,13 @@
       box.append(el('h4', 'Next train you can catch'), el('h3', `Leave ${inMin(o.leave)}`), p, b, el('p', "If it's canceled or you can't catch it any more, the reminder moves to the next one.", { class: 'keep' }));
       return box;
     }
+    // The last one that is out of reach even if you leave now, so that nobody wonders where it is.
+    function missedTrain(o) {
+      const ol = el('ol', null, { class: 'missed' }), li = el('li'), what = el('span'), t = o.train;
+      what.append(bubble(t.color, t.stops[1] > t.stops[0]), trainName(t), el('br'), el('small', `Train ${inMin(o.at.mid)}, ${walk()} min walk`));
+      li.append(what, el('span', "You'd miss it", { class: 'chip' })); ol.append(li);
+      return ol;
+    }
     function trainRow(o) {
       const li = el('li'), what = el('span'), t = o.train;
       what.append(bubble(t.color, t.stops[1] > t.stops[0]), trainName(t), el('br'), el('small', o.can === 'wait' ? `Leave ${inMin(o.leave)}, train ${inMin(o.at.mid)}` : `Leave now to catch it, train ${inMin(o.at.mid)}`));
@@ -80,10 +87,10 @@
       if (!live) return [el('p', "This needs live data from BART, which isn't available right now.")];
       const to = going[station];
       if (!to) return [el('p', "Choose where you're going and how long your walk is. You'll be told when to leave to catch the train you pick."), example()];
-      const all = L.trains(station, to, walk(), now), open = all.filter(o => o.can !== 'no' || isMine(o)), missed = all.length - open.length;
+      const all = L.trains(station, to, walk(), now), open = all.filter(o => o.can !== 'no' || isMine(o)), missed = all.filter(o => !open.includes(o)).pop();
       if (!all.length) return [el('p', `BART lists no direct trains to ${label(to)} right now. If you change trains on the way, choose the station where you change.`)];
       const out = [];
-      if (missed) out.push(el('p', `${missed === 1 ? 'One train leaves' : missed + ' trains leave'} before you can get there.`));
+      if (missed) out.push(missedTrain(missed));
       // With a reminder set for this trip, that is shown above, so here is only the list.
       const set = reminder && reminder.station === station && reminder.to === to, first = open.find(o => o.can === 'wait');
       const list = set ? open : open.filter(o => o !== first && o.can === 'wait'), now1 = !set && open.find(o => o.can === 'now');
