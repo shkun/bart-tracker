@@ -63,8 +63,10 @@
   let last = 0;
   function frame(ts) {
     requestAnimationFrame(frame);
-    if (ts - last < 15) return;
-    const dt = Math.min(1, (ts - last) / 1000), now = Date.now();
+    if (!M.waits() && ts - last >= 15) draw(ts);
+  }
+  function draw(ts) {
+    const dt = Math.max(0, Math.min(1, (ts - last) / 1000)), now = Date.now();
     last = ts;
     for (const t of trains) if (t.show != null) model.correct(t, dt, now);
     M.begin();
@@ -77,6 +79,7 @@
     });
     M.drawTrains(shown, pick.train, pick.station);
   }
+  M.onMoved(() => draw(performance.now()));
 
   // ---- panel
   const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };

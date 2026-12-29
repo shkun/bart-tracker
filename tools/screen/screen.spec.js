@@ -468,6 +468,39 @@ test('station names keep their places while the map moves', async ({ page }) => 
   expect(zoomed.most, 'moves of one name in a zoom').toBeLessThanOrEqual(10);
 });
 
+// Drag the map. Each time the streets are drawn, measure how far the last drawn lines are from where they belong.
+test('the lines move together with the streets', async ({ page }) => {
+  await open(page);
+  await finished(page);
+  await page.evaluate(() => {
+    const { map } = BartMap, start = CanvasRenderingContext2D.prototype.moveTo, clear = CanvasRenderingContext2D.prototype.clearRect;
+    let first = null, next = false, home = null; // where the first line starts, on the screen and on the map
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (!this.canvas.isConnected) next = true; return clear.apply(this, a); };
+    CanvasRenderingContext2D.prototype.moveTo = function (x, y) { if (next && !this.canvas.isConnected) { first = [x, y]; next = false; } return start.call(this, x, y); };
+    window.gaps = [];
+    let was = '';
+    map.on('render', () => {
+      const now = map.getCenter() + ' ' + map.getZoom(), moved = now !== was;
+      was = now;
+      if (!first) return;
+      if (!home) { home = map.unproject(first); return; }
+      const q = map.project(home);
+      if (moved) gaps.push(Math.hypot(q.x - first[0], q.y - first[1]));
+    });
+    map.jumpTo({ center: map.getCenter().toArray().map(v => v + 1e-7) });
+  });
+  await page.waitForTimeout(500);
+  const { width } = page.viewportSize(), x = width * 0.7, y = 200;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 25; i++) { await page.mouse.move(x - i * 6, y + i * 3); await page.waitForTimeout(20); }
+  await page.mouse.up();
+  await finished(page);
+  const dragged = await page.evaluate(() => gaps.splice(0));
+  expect(dragged.length, 'steps in the drag').toBeGreaterThan(5);
+  expect(Math.max(...dragged), 'pixels behind in a drag').toBeLessThan(0.5);
+});
+
 test('the guide names buttons as they are on the map', async ({ page }) => {
   await open(page);
   await page.selectOption('#station', 'EMBR');
