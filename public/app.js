@@ -295,6 +295,10 @@
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
+  // Whether the whole panel fits, with nothing to scroll. style.css then keeps a swipe on it from moving the page.
+  const fits = new ResizeObserver(() => $('side').classList.toggle('fits', $('side').scrollHeight <= $('side').clientHeight + 1)); // 1 for rounding
+  for (const e of [$('side'), ...$('side').children]) fits.observe(e);
+
   // ---- how it works
   const help = $('help');
   for (const id of ['helpOpen', 'helpLink']) $(id).onclick = () => { help.showModal(); $('helpText').scrollTop = 0; $('helpText').focus({ preventScroll: true }); };

@@ -501,6 +501,48 @@ test('the lines move together with the streets', async ({ page }) => {
   expect(Math.max(...dragged), 'pixels behind in a drag').toBeLessThan(0.5);
 });
 
+// A finger on the panel once moved or enlarged the whole page, map and all.
+const allowed = page => page.locator('#side').evaluate(e => getComputedStyle(e).touchAction);
+test('a swipe on the panel scrolls it, or does nothing', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await open(page);
+  await expect.poll(() => allowed(page)).toBe('none'); // it all fits
+  await page.selectOption('#station', 'EMBR');
+  await expect.poll(() => allowed(page)).toBe('pan-y');
+  await page.click('#foldStop');
+  await expect.poll(() => allowed(page)).toBe('none');
+});
+
+test('fingers never move or enlarge the page itself', async ({ page, isMobile, browserName }) => {
+  test.skip(!isMobile || browserName !== 'chromium', 'only Chromium can be given real finger gestures');
+  await open(page);
+  const phone = await page.context().newCDPSession(page);
+  // Real finger positions: Chromium's ready-made pinch counts as a trackpad's, which these rules don't cover.
+  const move = async (selector, fingers) => {
+    const b = await page.locator(selector).boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+    const send = (type, points) => phone.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
+    await send('touchStart', fingers(x, y, 0));
+    for (let i = 1; i <= 14; i++) { await send('touchMove', fingers(x, y, i)); await page.waitForTimeout(16); }
+    await send('touchEnd', []);
+    await page.waitForTimeout(200);
+    const seen = await page.evaluate(() => [visualViewport.scale, visualViewport.offsetLeft, visualViewport.offsetTop, scrollY]);
+    expect(seen, 'the page after fingers on ' + selector).toEqual([1, 0, 0, 0]);
+  };
+  const pinch = selector => move(selector, (x, y, i) => [{ x: x - 12 - i * 5, y }, { x: x + 12 + i * 5, y }]);
+  const swipe = selector => move(selector, (x, y, i) => [{ x, y: y - i * 8 }]);
+  const scrolled = selector => page.locator(selector).evaluate(e => e.scrollTop);
+  for (const part of ['#side', '#zoom', '#credit']) await pinch(part);
+  await page.selectOption('#station', 'EMBR');
+  await expect.poll(() => allowed(page)).toBe('pan-y');
+  await pinch('#side');
+  await swipe('#side');
+  expect(await scrolled('#side')).toBeGreaterThan(20); // the panel itself still scrolls
+  await page.click('#helpOpen');
+  for (const part of ['#helpText', '#help > header']) await pinch(part);
+  await swipe('#helpText');
+  expect(await scrolled('#helpText')).toBeGreaterThan(20);
+});
+
 test('the guide names buttons as they are on the map', async ({ page }) => {
   await open(page);
   await page.selectOption('#station', 'EMBR');
