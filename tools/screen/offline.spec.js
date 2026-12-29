@@ -87,10 +87,22 @@ test('keeps the version it has when a new one arrives only in part', async ({ pa
   await page.goto(map.url);
   await keeps(page);
   const first = await version(page);
-  map.publish(dir => fs.appendFileSync(path.join(dir, 'app.js'), '\nwindow.NEW = 1;'));
-  fs.appendFileSync(path.join(map.out, 'style.css'), '\n/* from yet another version */');
-  await page.reload();
-  await page.waitForTimeout(3000); // time to try, and to refuse it
+  // The site gives out the new list of files, but a file that changed is from yet another version.
+  const next = dir => fs.appendFileSync(path.join(dir, 'app.js'), '\nwindow.NEW = 1;');
+  map.publish(next);
+  fs.appendFileSync(path.join(map.out, 'app.js'), '\n// from yet another version');
+  const sets = () => page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('map-')).length);
+  // Look for the new version now, and wait until it is refused.
+  const look = () => page.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration(), found = new Promise(ok => r.addEventListener('updatefound', () => {
+      const w = r.installing, done = () => ['activated', 'redundant'].includes(w.state) && ok(w.state);
+      w.addEventListener('statechange', done); done();
+    }));
+    r.update().catch(() => {});
+    return found;
+  });
+  expect(await look()).toBe('redundant');
+  expect(await sets()).toBe(1);
   await back(page);
   await page.waitForTimeout(500); // it would open a new one now
   expect(await version(page)).toBe(first);
@@ -98,6 +110,11 @@ test('keeps the version it has when a new one arrives only in part', async ({ pa
   await page.reload();
   expect(await version(page)).toBe(first);
   await expect(page.locator('#statusText')).toContainText('from the timetable');
+  // Once the site is whole, the update goes through.
+  map.publish(next);
+  await map.start();
+  expect(await look()).toBe('activated');
+  expect(await sets()).toBe(2);
 });
 
 test('without the stamp nothing is kept, which also clears what was', async ({ page }) => {
