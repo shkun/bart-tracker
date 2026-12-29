@@ -105,6 +105,7 @@
   const live = document.getElementById('live'), h = live.getContext('2d');
   const still = document.createElement('canvas'), g = still.getContext('2d'); // lines and labels, redrawn only when the map moves
   let W = innerWidth, H = innerHeight, dpr = 1, hidden = new Set(), dirty = true;
+  let moved = false, wait = false; // the map has moved since it was last drawn; the next animation frame has nothing to draw
 
   // Keep the whole system clear of the panel and the credit line.
   const FULL = [[-122.53, 37.35], [-121.74, 38.045]];
@@ -125,7 +126,7 @@
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.on('error', e => console.warn('Map:', e.error && e.error.message));
-  map.on('move', () => { dirty = true; });
+  map.on('move', () => { dirty = moved = wait = true; });
   night.addEventListener('change', () => { map.setStyle(style()); dirty = true; });
   // Text drawn before the fonts arrive has to be drawn again.
   Promise.all(['500 12px "Barlow Semi Condensed"', '600 12px "Barlow Semi Condensed"', '500 12px Barlow'].map(f => document.fonts.load(f)))
@@ -134,7 +135,7 @@
   function resize() {
     dpr = Math.min(3, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
     for (const c of [live, still]) { c.width = W * dpr; c.height = H * dpr; }
-    dirty = true;
+    dirty = true; wait = false; // the canvas is now empty, so draw at once
   }
   addEventListener('resize', resize);
   resize();
@@ -364,7 +365,13 @@
   const STATION_ZOOM = 12; // how close the map gets to a chosen station: 1 more is twice as close
 
   window.BartMap = {
-    SHORT, map, begin, fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,
+    SHORT, map, begin,
+    // Draw right after the streets while the map moves, so that both reach the screen together. An animation frame
+    // alone runs before MapLibre moves the map, which leaves the lines one step behind.
+    onMoved: fn => map.on('render', () => { if (moved) { moved = false; wait = true; fn(); } }),
+    // Whether this animation frame should leave the drawing to onMoved. Never twice in a row without a move.
+    waits: () => { const w = wait; wait = false; return w; },
+    fit: options => map.fitBounds(FULL, { padding: room(), ...options }), drawTrains, place, beside, distance,
     setHidden: s => { hidden = s; kept = {}; dirty = true; },
     onClick: fn => map.on('click', e => fn(e.point.x, e.point.y)),
     onHover: fn => map.on('mousemove', e => { map.getCanvas().style.cursor = fn(e.point.x, e.point.y) ? 'pointer' : ''; }),
