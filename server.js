@@ -11,7 +11,7 @@ const PHONE = process.argv.includes('--phone');
 // The public key BART prints on https://www.bart.gov/schedules/developers/api
 const KEY = process.env.BART_API_KEY || 'MW9S-E7SL-26DU-VV8V';
 const ETD = process.env.BART_ETD_URL || `https://api.bart.gov/api/etd.aspx?cmd=etd&orig=ALL&json=y&key=${encodeURIComponent(KEY)}`;
-const ROOT = path.join(__dirname, 'public');
+const ROOT = path.resolve(process.env.MAP_DIR || path.join(__dirname, 'public')); // the tests use another copy
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
 let last = null, pending = null; // one request to BART serves every open tab for 15 seconds

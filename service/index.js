@@ -55,9 +55,13 @@ function trainsExpected(ms) {
   const from = holiday || p.weekday === 'Sun' ? 8.5 : p.weekday === 'Sat' ? 6.5 : 5.5;
   return +p.hour + p.minute / 60 >= from;
 }
-// For the alert: is the feed working? After the last train BART keeps repeating its last answer, with the old time on it.
+// For the alert: is the feed working, reminders included? It also says which version runs (pack.sh). After the last train BART keeps repeating its last answer, with the old time on it.
 // That, or listing no trains, is only a problem when trains should be running.
 async function health() {
+  const h = await live(), trouble = h.ok && reminders ? await reminders.trouble() : '';
+  return { ...h, ...(trouble && { ok: false, state: 'Reminders: ' + trouble }), version: process.env.VERSION };
+}
+async function live() {
   const d = await departures(), now = Date.now();
   const stuck = d && now - Date.parse(d.root.date + ' ' + d.root.time) > STUCK;
   if (d && hasTrains(d.root) && !stuck) return { ok: true, state: 'Live departures are coming in' };
@@ -68,6 +72,8 @@ async function health() {
 // The reminders' messages need a key to send them with and a queue to wait in. Without those the feed does the rest.
 const { PUSH_KEY, TASKS_QUEUE } = process.env;
 const Reminders = PUSH_KEY && TASKS_QUEUE && require('./reminders.js');
+// Google adds the address a request came from at the end of this header. What is before it can be made up.
+const caller = req => String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
 let self = ''; // the feed's own address, as Google passes it on
 const reminders = Reminders && Reminders.create({
   departures, push: require('./push.js').create(PUSH_KEY, process.env.CONTACT || SITE), also: process.env.PUSH_ALSO,
@@ -88,7 +94,7 @@ const server = http.createServer(async (req, res) => {
     if (path !== '/remind' && req.method !== 'GET' && SITE !== '*' && req.headers.origin !== SITE) return send(403, { error: 'Not from the map' });
     try {
       self = process.env.SELF || 'https://' + req.headers.host;
-      const a = await reminders.handle(req.method, path, await Reminders.sent(req));
+      const a = await reminders.handle(req.method, path, await Reminders.sent(req), caller(req));
       return a ? send(a.code, a.body) : send(404, { error: 'Not found' });
     } catch (e) { console.error('A reminder failed:', e.message); return send(500, { error: 'Try again' }); } // Google tries again too
   }

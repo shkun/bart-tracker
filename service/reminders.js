@@ -18,7 +18,9 @@ const G = require(path.join(map, 'getoff.js')).create(S, model, R);
 
 const LAG = 60e3, STALE = 180e3; // as in public/app.js
 const FAR = 4 * 3600e3; // BART lists trains up to about an hour and a half ahead
-const MOST = 60; // new reminders a minute, from everyone together
+// New reminders a minute: from one phone, from one network (many phones can share one) and from everyone together.
+const PHONE = 10, NETWORK = 30, MOST = 120;
+const WAITING = 1000; // reminders waiting at once, from everyone together
 const name = id => S.stations[id][0];
 const bad = why => ({ code: 400, body: { error: why } });
 
@@ -93,11 +95,31 @@ function create({ departures, tasks, push, also }) {
     return r && { sub: { endpoint: sub.endpoint, keys: { p256dh: k.p256dh, auth: k.auth } }, r };
   }
 
+  // What is waiting: a reminder's number to { phone, kind, made, seen }. Only in memory, like everything here. After a
+  // restart it fills up again as the tasks come by, at most 5 minutes apart.
+  const waiting = new Map();
+  const phoneOf = sub => c.createHash('sha256').update(sub.endpoint).digest('base64url'), kindOf = r => r.kind || 'leave';
+  const others = (id, sub, r) => [...waiting].filter(([k, w]) => k !== id && w.phone === phoneOf(sub) && w.kind === kindOf(r));
+
+  // Whether reminders work, for the alert. One failure can be bad luck, so it takes 3 in a row, and an hour later they no
+  // longer count. The queue is looked at every 5 minutes at most.
+  const failed = {};
+  const brief = e => e.message.split(':')[0]; // anyone can open /health, and the rest can name the Google Cloud project
+  const note = (what, why) => { failed[what] = why ? { n: (failed[what] ? failed[what].n : 0) + 1, at: Date.now(), why } : null; };
+  let looked = { at: -Infinity };
+  function trouble() {
+    for (const f of Object.values(failed)) if (f && f.n >= 3 && Date.now() - f.at < 3600e3) return Promise.resolve(f.why);
+    if (tasks.trouble && Date.now() - looked.at > 300e3) looked = { at: Date.now(), answer: tasks.trouble().catch(e => 'the queue can\'t be used. ' + brief(e)) };
+    return looked.answer || Promise.resolve('');
+  }
+
   const dropped = new Map(); // canceled while its task was running
-  async function wait(id, n, sub, r) {
+  async function wait(id, n, sub, r, made) {
     const { id: number, backId, trainId, ...rest } = r; // trains are numbered afresh in each copy of the feed
-    const text = JSON.stringify({ id, n, sub, r: rest });
-    await tasks.add(`${id}-${n}`, rules(r).lookAt(r, Date.now()), JSON.stringify({ text, sig: push.sign(text) }));
+    const text = JSON.stringify({ id, n, sub, r: rest, made });
+    try { await tasks.add(`${id}-${n}`, rules(r).lookAt(r, Date.now()), JSON.stringify({ text, sig: push.sign(text) })); } catch (e) { note('wait', 'they can\'t be put in the queue. ' + brief(e)); throw e; }
+    note('wait');
+    waiting.set(id, { phone: phoneOf(sub), kind: kindOf(r), made, seen: Date.now() });
   }
 
   // One look at a waiting reminder.
@@ -105,36 +127,49 @@ function create({ departures, tasks, push, also }) {
     let job;
     try { const { text, sig } = JSON.parse(body); if (push.signed(text, sig)) job = JSON.parse(text); } catch { /* not ours */ }
     if (!job) return { code: 403, body: { error: 'Not a reminder' } };
-    const done = what => ({ code: 200, body: { done: what } });
-    const { id, n, sub } = job;
+    const { id, n, sub, made = 0 } = job;
+    const done = what => { if (what !== 'later') waiting.delete(id); return { code: 200, body: { done: what } }; };
     const at = await live(), now = Date.now();
     let r = job.r;
     const { follow, over, news, tell, message, more } = rules(r);
     if (dropped.has(id)) return done('canceled');
+    if (others(id, sub, r).some(([, w]) => w.made > made)) return done('replaced');
     if (at) { r = follow(r, at); if (!r) return done('left'); }
     if (over(r, now)) return done('over');
     const what = news(r, now + 1e3, !!at);
-    const later = async next => { await wait(id, n + 1, sub, next); if (dropped.has(id)) await tasks.drop(id); };
+    const later = async next => { await wait(id, n + 1, sub, next, made); if (dropped.has(id)) { waiting.delete(id); await tasks.drop(id); } };
     if (!what) { await later(r); return done('later'); }
     const { text, until } = message(r, what, now, !!at);
     // Worth delivering only while it is still of use.
-    const taken = text && await push.send(sub, text, Math.max(60, Math.round((until - now) / 1000)));
+    const taken = text && await deliver(sub, text, Math.max(60, Math.round((until - now) / 1000)));
     // An error here must not make Google repeat this step, or the message would go out twice.
-    if (taken && more(what)) await later(tell(r, what, now)).catch(e => console.error('No second message:', e.message));
-    return done(text ? what : 'nothing');
+    const goesOn = taken && more(what);
+    if (goesOn) await later(tell(r, what, now)).catch(e => { waiting.delete(id); console.error('No second message:', e.message); });
+    else waiting.delete(id);
+    return { code: 200, body: { done: text ? what : 'nothing' } };
+  }
+  async function deliver(sub, text, ttl) {
+    let how;
+    try { how = await push.send(sub, text, ttl); } catch (e) { note('push', 'messages can\'t be sent. ' + brief(e)); throw e; }
+    if (how === 'refused') note('push', 'messages are refused by ' + new URL(sub.endpoint).hostname); else if (how === 'sent') note('push');
+    return how === 'sent';
   }
 
   let recent = [];
-  async function add(body) {
+  async function add(body, from) {
     let x;
     try { x = JSON.parse(body); } catch { return bad('Not readable'); }
     const ask = read(x), now = Date.now();
     if (!ask) return bad('Not a reminder this feed can send');
-    recent = recent.filter(t => now - t < 60e3);
-    if (recent.length >= MOST) return { code: 429, body: { error: 'Too many reminders right now' } };
-    recent.push(now);
-    const id = c.randomBytes(16).toString('hex'); // whoever has it can cancel the reminder, and nobody can guess it
-    await wait(id, 0, ask.sub, ask.r);
+    const phone = phoneOf(ask.sub), id = c.randomBytes(16).toString('hex'); // whoever has the id can cancel the reminder, and nobody can guess it
+    recent = recent.filter(x => now - x.at < 60e3);
+    for (const [k, w] of waiting) if (now - w.seen > 900e3) waiting.delete(k); // its task never came back
+    const before = others(id, ask.sub, ask.r), count = test => recent.filter(test).length;
+    if (count(x => x.phone === phone) >= PHONE || (from && count(x => x.from === from) >= NETWORK) || recent.length >= MOST || waiting.size - before.length >= WAITING) return { code: 429, body: { error: 'Too many reminders right now' } };
+    recent.push({ at: now, phone, from });
+    // A phone has one reminder of each kind, so a new one takes the place of the old one.
+    for (const [old] of before) await cancel(old).catch(e => console.error('Could not take back a reminder:', e.message));
+    await wait(id, 0, ask.sub, ask.r, now);
     return { code: 201, body: { id } };
   }
   async function cancel(id) {
@@ -142,19 +177,21 @@ function create({ departures, tasks, push, also }) {
     const now = Date.now();
     for (const [k, t] of dropped) if (now - t > 600e3) dropped.delete(k);
     dropped.set(id, now);
+    waiting.delete(id);
     await tasks.drop(id);
     return { code: 200, body: { canceled: true } };
   }
 
   // Answers { code, body }, or null if the address is not about reminders. `body` is what was sent, as text.
-  async function handle(method, address, body) {
+  // from: the network address it came from, if known. It is kept for a minute, for the limits.
+  async function handle(method, address, body, from) {
     if (address === '/push-key' && method === 'GET') return { code: 200, body: { key: push.publicKey } };
-    if (address === '/reminders' && method === 'POST') return add(body);
+    if (address === '/reminders' && method === 'POST') return add(body, from);
     if (address === '/remind' && method === 'POST') return run(body);
     const m = /^\/reminders\/(\w+)$/.exec(address);
     return m && method === 'DELETE' ? cancel(m[1]) : null;
   }
-  return { handle, run };
+  return { handle, run, trouble };
 }
 
 // Reads what was sent with a request. A reminder is under 2 KB.

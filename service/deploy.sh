@@ -3,10 +3,11 @@
 #   bash service/deploy.sh PROJECT_ID              set up, or update the code
 #   bash service/deploy.sh PROJECT_ID --new-key    also replace the BART key
 #   bash service/deploy.sh PROJECT_ID --new-email  also change where alerts go
+#   bash service/deploy.sh PROJECT_ID --code-only  only update the code, as GitHub does after a merge (feed.yml)
 set -euo pipefail
 
 PROJECT=${1:-}
-[ -n "$PROJECT" ] || { echo "Usage: bash service/deploy.sh PROJECT_ID [--new-key | --new-email]"; exit 1; }
+[ -n "$PROJECT" ] || { echo "Usage: bash service/deploy.sh PROJECT_ID [--new-key | --new-email | --code-only]"; exit 1; }
 SITE=${SITE:-https://shkun.github.io}
 REGION=us-west1 # Oregon: the nearest region with a free allowance
 NAME=bart-feed
@@ -19,6 +20,9 @@ g() { gcloud --project="$PROJECT" --quiet "$@"; }
 again() { local i; for i in 1 2 3; do "$@" && return; echo "  Waiting for Google Cloud, then trying again" >&2; sleep 30; done; "$@"; }
 # Finds what an earlier run made: named VALUE FIELD LIST-COMMAND... prints the name of the item whose FIELD is VALUE.
 named() { local value=$1 field=$2; shift 2; g "$@" --format="csv[no-heading]($field,name)" | awk -F, -v v="$value" '$1 == v { n = $2 } END { print n }'; }
+
+# GitHub may update the code, but not the keys, accounts and alerts. Those need someone who runs the whole script.
+if [ "${2:-}" != --code-only ]; then
 
 echo "1/7 Turning on the Google Cloud services it uses"
 g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com monitoring.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
@@ -69,22 +73,35 @@ for role in enqueuer viewer taskDeleter; do
   again g tasks queues add-iam-policy-binding "$QUEUE" --location="$REGION" --member="serviceAccount:$RUN_AS" --role="roles/cloudtasks.$role" >/dev/null
 done
 
-# Only one folder goes to Google Cloud, so put the map's files that the reminders use in it.
+PUBLIC=(--allow-unauthenticated)
+else
+PUBLIC=() # it is open to the public already, and GitHub may not change who can open it
+fi
+
 SOURCE=$(mktemp -d)
 trap 'rm -rf "$SOURCE"' EXIT
-mkdir "$SOURCE/map"
-cp package.json index.js reminders.js push.js tasks.js "$SOURCE"
-cp ../public/{schedule,trains,rideback,leave,getoff}.js "$SOURCE/map"
+VERSION=$(bash pack.sh "$SOURCE")
 
 echo "6/7 Building and starting the feed (a few minutes the first time)"
 # One copy at most: that is what keeps it to one request to BART every 20 seconds, and caps the cost.
-again g run deploy "$NAME" --source="$SOURCE" --region="$REGION" --allow-unauthenticated \
+again g run deploy "$NAME" --source="$SOURCE" --region="$REGION" ${PUBLIC[@]+"${PUBLIC[@]}"} \
   --service-account="$RUN_AS" --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_AS" \
   --set-secrets=BART_API_KEY=bart-api-key:latest,PUSH_KEY=bart-push-key:latest \
-  --set-env-vars="ALLOW_ORIGIN=$SITE,TASKS_QUEUE=projects/$PROJECT/locations/$REGION/queues/$QUEUE" \
+  --set-env-vars="ALLOW_ORIGIN=$SITE,TASKS_QUEUE=projects/$PROJECT/locations/$REGION/queues/$QUEUE,VERSION=$VERSION" \
   --min=0 --max=1 --max-instances=1 --concurrency=500 --cpu=1 --memory=256Mi --timeout=30
 
 URL=$(g run services describe "$NAME" --region="$REGION" --format='value(status.url)')
+
+if [ "${2:-}" = --code-only ]; then
+  # BART being down is no reason to call this a failure, so look only at which version answers.
+  for try in 1 2 3 4 5 6; do
+    HEALTH=$(curl -sS --compressed "$URL/health" || true)
+    case $HEALTH in *"\"version\":\"$VERSION\""*) echo "The feed now runs version $VERSION"; exit 0 ;; esac
+    sleep "${WAIT:-10}"
+  done
+  echo "The feed doesn't answer with version $VERSION: ${HEALTH:-no answer}"
+  exit 1
+fi
 
 echo "7/7 Setting up the check and the alert"
 # Google opens /health every 15 minutes from three places. The alert opens once two or more of them have failed for
@@ -104,7 +121,7 @@ if [ -z "$(named "BART feed is failing" displayName monitoring policies list)" ]
     "combiner": "OR",
     "notificationChannels": ["'"$CHANNEL"'"],
     "alertStrategy": { "notificationPrompts": ["OPENED", "CLOSED"] },
-    "documentation": { "mimeType": "text/markdown", "content": "The live feed is failing, so the map is probably showing the timetable. Open '"$URL"'/health to see why. If it does not open at all, look at the bart-feed service in Cloud Run and at billing. See also: When something breaks, in ARCHITECTURE.md." },
+    "documentation": { "mimeType": "text/markdown", "content": "The live feed is failing, so the map is probably showing the timetable, or reminders are not being sent. Open '"$URL"'/health to see why. If it does not open at all, look at the bart-feed service in Cloud Run and at billing. See also: When something breaks, in ARCHITECTURE.md." },
     "conditions": [{
       "displayName": "The health check failed twice in a row",
       "conditionThreshold": {

@@ -58,7 +58,7 @@ Choose your station, open "Time to leave", and choose where you're going and how
 
 If you haven't left once that train is out of reach, one more message gives you the next one, and that is the last. The reminder goes away when its train has left the station.
 
-If you allow notifications, the messages arrive even with the map closed. Browsers allow this only on secure pages, so it works at http://localhost:5173 but not on a phone over Wi-Fi, and an iPhone needs the public map on its Home Screen. Run locally, reminders wait inside `server.js`, so leave that running, and the browser too. Without notifications, keep the page open and on the screen. "See an example" shows the message right away.
+If you allow notifications, the messages arrive even with the map closed. Browsers allow this only on secure pages, so it works at http://localhost:5173 but not on a phone over Wi-Fi, and an iPhone needs the public map on its Home Screen. A phone has one reminder of each kind at a time. Run locally, reminders wait inside `server.js`, so leave that running, and the browser too. Without notifications, keep the page open and on the screen. "See an example" shows the message right away.
 
 ## How it works, for riders
 
@@ -68,8 +68,9 @@ The "?" button opens a short guide for riders. Its text is in `public/index.html
 
 GitHub Pages serves everything in `public/`. Visitors' browsers never contact BART. They read a small feed on Google Cloud Run (`service/`), which asks BART only when someone has the map open, a reminder is waiting or the health check runs, at most once every 20 seconds, and shares the answer with everyone. If the feed is down, the map shows trains from the timetable.
 
-- **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`). In the repository's Settings, under Pages, Source must be "GitHub Actions".
-- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key, which it keeps in Secret Manager, and for the email address that gets alerts when the feed fails. Put the address it prints in `public/config.js`. Run it again after changing `service/`, with `--new-key` to replace the key, or with `--new-email` to change where alerts go.
+- **Map:** a push to `main` publishes `public/` (`.github/workflows/pages.yml`), with a version added by `tools/stamp.js`. Browsers keep that version, so the map opens without a signal. In the repository's Settings, under Pages, Source must be "GitHub Actions".
+- **Feed:** in [Google Cloud Shell](https://shell.cloud.google.com), run `bash service/deploy.sh PROJECT_ID` from this folder. It asks for a BART API key, which it keeps in Secret Manager, and for the email address that gets alerts when the feed fails. Put the address it prints in `public/config.js`. Run it again with `--new-key` to replace the key, or with `--new-email` to change where alerts go.
+- **Feed updates:** run `bash service/setup-github.sh PROJECT_ID` once, and GitHub updates the feed after each merge that changes it (`.github/workflows/feed.yml`). It also sets up a budget alert. Without it, run `service/deploy.sh` again after changing `service/`.
 
 ## On a phone's Home Screen
 
@@ -87,17 +88,19 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 - `public/leaveview.js`: shows that, and the reminder
 - `public/messages.js`: shows a reminder's message on the page
 - `public/pushes.js`: asks the feed to send the messages when the map is closed
-- `public/sw.js`: shows them
+- `public/sw.js`: shows them, and keeps the map's files for when there is no signal
+- `public/offline.js`: turns that on, and moves on to a new version
 - `public/map.js`: draws the map, lines, stations and trains
 - `public/app.js`: fetches data and runs the panel
 - `public/config.js`: the address of the public feed
-- `service/`: the public feed and the script that sets it up
+- `service/`: the public feed and the scripts that set it up
+- `tools/stamp.js`: makes the copy of `public/` that is published
 - `public/schedule.js`: stations, line shapes and timetable, built from BART's GTFS
 - `public/data/`: streets, parks, water, hills and place names
 
 ## Update the timetable
 
-This happens by itself. Every Monday morning GitHub gets BART's latest timetable (`.github/workflows/timetable.yml`). If it is new, GitHub adds it to the one the map has, so that the map changes over on the day the new one starts. It then checks that every line and station is there and that travel times and trip counts look sensible, runs all the tests, and publishes the map.
+This happens by itself. Every Monday morning GitHub gets BART's latest timetable (`.github/workflows/timetable.yml`). If it is new, GitHub adds it to the one the map has, so that the map changes over on the day the new one starts. It then checks that every line and station is there and that travel times and trip counts look sensible, runs all the tests, publishes the map and updates the feed.
 
 If anything looks wrong, the live map stays as it is, and GitHub opens an issue that says why. A new station or line always ends this way, because the map itself has to change.
 

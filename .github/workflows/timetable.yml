@@ -1,6 +1,6 @@
 name: Check BART's timetable
 
-# Every Monday: gets BART's latest timetable, and if it is new, tests it, saves it and publishes the map.
+# Every Monday: gets BART's latest timetable, and if it is new, tests it, saves it, publishes the map and updates the feed.
 # If anything looks wrong, the map stays as it is and an issue says why.
 on:
   schedule:
@@ -12,6 +12,7 @@ permissions:
   contents: write # save the timetable and the date of the check
   actions: write # start "Publish the map"
   issues: write # say when something is wrong
+  statuses: write # mark the commit as tested
 
 concurrency:
   group: timetable
@@ -79,7 +80,14 @@ jobs:
           message="Checked BART's timetable"
           [ "$TESTED" = true ] && message="Update the timetable from BART"
           git commit -m "$message"
+          # main takes only commits that are marked as tested, also from this job, if that rule is on. A commit can only be
+          # marked once GitHub has it, so it goes to a branch of its own first.
+          trap 'git push --quiet origin --delete timetable-check || true' EXIT
+          what="Only the date of the check changed"
+          [ "$TESTED" = true ] && what="Tested by the timetable job"
           for try in 1 2 3; do
+            git push --force origin HEAD:refs/heads/timetable-check
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context=tests -f description="$what" > /dev/null
             git push && exit 0
             git pull --rebase
           done
@@ -96,14 +104,15 @@ jobs:
             exit 0
           fi
           echo "The new timetable is saved, but publishing the map failed." > "$RUNNER_TEMP/report.txt"
-          since=$(date -u +%FT%TZ)
-          gh workflow run pages.yml --ref "$GITHUB_REF_NAME"
-          for try in $(seq 12); do
-            sleep 5
-            run=$(gh run list --workflow pages.yml --event workflow_dispatch --created ">=$since" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            [ -n "$run" ] && break
-          done
-          gh run watch "$run" --exit-status --interval 20 > /dev/null
+          bash tools/run_workflow.sh pages.yml
+
+      # The feed has its own copy of the timetable, for the reminders. This too repairs an update that failed before.
+      - name: Update the feed if it has another timetable
+        if: ${{ !cancelled() && steps.save.outcome == 'success' }}
+        run: |
+          bash service/is-current.sh && exit 0
+          echo "Updating the feed failed, so reminders may use the timetable before this one." >> "$RUNNER_TEMP/report.txt"
+          bash tools/run_workflow.sh feed.yml
 
       - name: Say what went wrong
         if: failure()
@@ -112,7 +121,7 @@ jobs:
           {
             tail -c 3000 "$RUNNER_TEMP/report.txt"
             echo
-            echo "The live map keeps the timetable it had. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "What did not work stays as it was. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } > "$RUNNER_TEMP/issue.md"
           open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then

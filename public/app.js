@@ -60,10 +60,14 @@
   }
 
   // ---- animation
-  let last = 0;
+  // Draw only as often as something moves: seen from far away, a train takes seconds to move one pixel.
+  let last = 0, marked = '';
   function frame(ts) {
     requestAnimationFrame(frame);
-    if (!M.waits() && ts - last >= 15) draw(ts);
+    const mark = pick.train + ' ' + pick.station;
+    if (M.waits() || !(M.changed() || mark !== marked || ts - last >= M.pause())) return;
+    marked = mark;
+    draw(ts);
   }
   function draw(ts) {
     const dt = Math.max(0, Math.min(1, (ts - last) / 1000)), now = Date.now();
@@ -193,7 +197,7 @@
     $('dot').className = live ? 'live' : tried ? 'timetable' : '';
     const n = list.length, next = n ? null : model.nextStart(now);
     let text = 'Connecting to BART';
-    if (live || tried) text = n ? `${n} ${n === 1 ? 'train' : 'trains'}, ${live ? 'live from BART at ' + clock(liveAt) : 'from the timetable. Live data is unavailable'}` : 'No trains are running' + (next ? `. The first leaves at ${clock(next)}` : '');
+    if (live || tried) text = n ? `${n} ${n === 1 ? 'train' : 'trains'}, ${live ? 'live from BART at ' + clock(liveAt) : 'from the timetable. ' + (navigator.onLine === false ? "You're offline" : 'Live data is unavailable')}` : 'No trains are running' + (next ? `. The first leaves at ${clock(next)}` : '');
     if (!live && tried && now > Date.UTC(model.lastDate.slice(0, 4), model.lastDate.slice(4, 6) - 1, +model.lastDate.slice(6) + 2)) text += '. The saved timetable has expired';
     if ($('statusText').textContent !== text) $('statusText').textContent = text;
     trainCard(list, now);

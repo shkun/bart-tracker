@@ -1,0 +1,65 @@
+name: Update the feed
+
+# After a merge that changes the live feed's code or the map's rules it uses, puts the new version on Google Cloud Run.
+# It needs service/setup-github.sh to have been run once. Until then it says so and does nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'service/**'
+      - 'public/schedule.js'
+      - 'public/trains.js'
+      - 'public/rideback.js'
+      - 'public/leave.js'
+      - 'public/getoff.js'
+      - '.github/workflows/feed.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feed
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      update: ${{ steps.compare.outputs.update }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: compare
+        env:
+          PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+          NUMBER: ${{ secrets.GCP_PROJECT_NUMBER }}
+        run: |
+          if [ -z "$PROJECT" ] || [ -z "$NUMBER" ]; then
+            echo "::warning::GitHub can't update the feed yet. Run service/setup-github.sh once, or update it with service/deploy.sh."
+            exit 0
+          fi
+          if bash service/is-current.sh; then echo "The feed already runs this version."; else echo "update=true" >> "$GITHUB_OUTPUT"; fi
+  tests:
+    needs: compare
+    if: needs.compare.outputs.update
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # lets Google check where this comes from, in place of a key
+    steps:
+      - uses: actions/checkout@v6
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/${{ secrets.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/bart-tracker
+          service_account: bart-feed-deploy@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: bash service/deploy.sh "$PROJECT" --code-only
+        env:
+          PROJECT: ${{ secrets.GCP_PROJECT_ID }}
