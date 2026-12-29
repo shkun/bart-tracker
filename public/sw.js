@@ -48,8 +48,8 @@ async function save() {
 self.addEventListener('install', e => {
   self.skipWaiting();
   // An update that can't be saved is dropped, and the version on the device stays. The first one goes on without the files,
-  // because messages need it.
-  if (SET) e.waitUntil(save().catch(err => { if (self.registration.active) throw err; }));
+  // because messages need it. The saved files tell which it is: another worker being active doesn't mean that it has any.
+  if (SET) e.waitUntil(save().catch(async err => { if ((await caches.keys()).some(k => k.startsWith(SETS) && k !== setOf(SET.version))) throw err; }));
 });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   const all = (await caches.keys()).filter(k => k.startsWith(SETS) || k.startsWith(DATA));

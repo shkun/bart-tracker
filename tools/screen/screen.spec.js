@@ -563,6 +563,9 @@ test('station names keep their places while the map moves', async ({ page }) => 
 });
 
 // Drag the map. Each time the streets are drawn, measure how far the last drawn lines are from where they belong.
+// With one pixel for each one here: drawing a phone's 7 without a graphics chip took up to 43 of the 45 seconds on GitHub.
+test.describe(() => {
+test.use({ deviceScaleFactor: 1 });
 test('the lines move together with the streets', async ({ page }) => {
   await open(page);
   await finished(page);
@@ -593,6 +596,7 @@ test('the lines move together with the streets', async ({ page }) => {
   const dragged = await page.evaluate(() => gaps.splice(0));
   expect(dragged.length, 'steps in the drag').toBeGreaterThan(5);
   expect(Math.max(...dragged), 'pixels behind in a drag').toBeLessThan(0.5);
+});
 });
 
 // A finger on the panel once moved or enlarged the whole page, map and all.

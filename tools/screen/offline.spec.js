@@ -92,6 +92,7 @@ test('keeps the version it has when a new one arrives only in part', async ({ pa
   await page.reload();
   await page.waitForTimeout(3000); // time to try, and to refuse it
   await back(page);
+  await page.waitForTimeout(500); // it would open a new one now
   expect(await version(page)).toBe(first);
   await map.stop();
   await page.reload();
