@@ -94,6 +94,8 @@ While the map moves, `app.js` draws in MapLibre's `render` event (`onMoved` in `
 
 `labels()` in `map.js` gives each station name the best free place beside its station, off the tracks where it can. To stop names jumping from side to side while the map moves, it counts the exact length of track under each place, which changes smoothly, and a name keeps its place unless another is better by more than `STAY`. A name still moves to stay clear of the edge of the screen, straight to the side with room. A screen test counts these moves.
 
+MapLibre asks for each piece of streets or hills only once. If that request failed, the piece stayed empty until the page was reloaded, and if the first one failed there were no streets at all. So `untilItComes` in `map.js` asks for them: a request that fails, or gets nowhere for 15 seconds (longer with each try), is made again after 1 to 30 seconds, and at once when the browser says that it is back online. It stops when MapLibre no longer needs the piece.
+
 Coordinates in `schedule.js` are metres from a point in the middle of the Bay. The constants for this are in both `tools/build_schedule.py` (`LAT0`, `LON0`, `R`) and the top of `map.js`, and they must match.
 
 ### Without a signal

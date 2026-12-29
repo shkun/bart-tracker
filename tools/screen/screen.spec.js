@@ -592,6 +592,24 @@ test('station names keep their places while the map moves', async ({ page }) => 
   expect(zoomed.most, 'moves of one name in a zoom').toBeLessThanOrEqual(10);
 });
 
+// MapLibre asks for each part of the map only once, so losing the signal for a moment left holes until a reload.
+const drawnRoads = page => page.evaluate(() => (BartMap.map.isStyleLoaded() || BartMap.map.getLayer('major') ? BartMap.map.queryRenderedFeatures({ layers: ['major', 'minor', 'hwy'] }).length : 0));
+for (const [how, lose] of [['fail', route => route.abort()], ['get nowhere', () => {}]]) test(`streets and hills come after all when their first requests ${how}`, async ({ page }) => {
+  let lost = true, tried = { streets: 0, hills: 0 };
+  await page.route(url => url.pathname.startsWith('/data/') && !url.pathname.endsWith('.js'), route => {
+    if (!lost) return route.continue();
+    tried[route.request().url().includes('/dem/') ? 'hills' : 'streets']++;
+    return lose(route);
+  });
+  await open(page);
+  await expect.poll(() => tried.streets && tried.hills).toBeGreaterThan(0);
+  expect(await drawnRoads(page)).toBe(0);
+  lost = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => drawnRoads(page), { timeout: 20e3 }).toBeGreaterThan(20);
+  await finished(page);
+});
+
 // Drag the map. Each time the streets are drawn, measure how far the last drawn lines are from where they belong.
 // With one pixel for each one here: drawing a phone's 7 without a graphics chip took up to 43 of the 45 seconds on GitHub.
 test.describe(() => {
