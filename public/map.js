@@ -251,14 +251,18 @@
       const x0 = Math.min(s.ends[0].x, s.ends[1].x), x1 = Math.max(s.ends[0].x, s.ends[1].x), y0 = Math.min(s.ends[0].y, s.ends[1].y), y1 = Math.max(s.ends[0].y, s.ends[1].y), o = r / 2 + 5, my = (y0 + y1) / 2 - 8;
       const near = tracksIn(x0 - o - tw, y0 - o - 18, x1 + o + tw, y1 + o + 18);
       // Stations off the screen get a place too, so that names on it don't move over when they come into view.
-      let best = null, bc = 9, old = null, oc = 9 + STAY;
+      // Just off the screen a name stays put, because part of it can still be seen.
+      const inside = s.x > 0 && s.x < W, stay = !inside && s.x > -100 && s.x < W + 100 ? 99 : STAY;
+      let best = null, bc = 9, old = null, oc = 9 + stay;
       for (const [i, [k, lx, ly]] of [[0, x1 + o, my], [0.5, x0 - o - tw, my], [1, x1 + o, y1 + 2], [1, x1 + o, y0 - 18], [1, x0 - o - tw, y1 + 2], [1, x0 - o - tw, y0 - 18], [1.5, (x0 + x1 - tw) / 2, y0 - o - 16], [1.5, (x0 + x1 - tw) / 2, y1 + o]].entries()) {
-        if (hits(lx, ly, tw, 16) || (s.x > 0 && s.x < W && (lx < 4 || lx + tw > W - 4))) continue;
-        const cost = k + onTrack(near, lx, ly + 2, tw, 12) / 4;
+        const edge = Math.min(lx, W - lx - tw); // room left between the name and the side of the screen
+        if (hits(lx, ly, tw, 16) || (inside && edge < 4)) continue;
+        // Near the edge, go straight to the side with room, not by way of a place that is soon cut off too.
+        const cost = k + onTrack(near, lx, ly + 2, tw, 12) / 4 + (inside && edge < tw && i !== kept[id] ? 6 : 0);
         if (cost < bc) { bc = cost; best = [lx, ly, i]; }
         if (i === kept[id] && cost < oc) { oc = cost; old = [lx, ly, i]; }
       }
-      if (old && oc <= bc + STAY) best = old;
+      if (old && oc <= bc + stay) best = old;
       if (!best) continue;
       kept[id] = best[2];
       boxes.push([best[0] - 3, best[1], best[0] + tw + 3, best[1] + 16]);
