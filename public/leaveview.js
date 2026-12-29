@@ -49,6 +49,8 @@
     async function choose(option, next) {
       setReminder(L.remind(option, station, going[station], walk(), next));
       onChange();
+      // On a phone the box is above the part of the card that is in view.
+      $('reminder').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       // Browsers only ask when a button was pressed. Not every browser can, and the answer may be no.
       try { if (Notification.permission === 'default') await Notification.requestPermission(); } catch { /* the message still shows on the page */ }
       if (reminder) pushes.set(reminder);
