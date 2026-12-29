@@ -373,6 +373,15 @@ test('shows the last train that is out of reach, and only that one', async ({ pa
   await expect(page.locator('#leaveTrains .next')).toContainText('Leave in 11 min');
 });
 
+test('brings the reminder into view when it is set', async ({ page }) => {
+  await openLeave(page);
+  // On a phone the button is further down in the card than the box that says what happens next.
+  await remind(page).last().scrollIntoViewIfNeeded();
+  await remind(page).last().click();
+  await expect(page.locator('#reminder')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#reminder .keep')).toBeInViewport({ ratio: 1 });
+});
+
 test('shows an example of the message', async ({ page }) => {
   await openLeave(page);
   await page.click('text=See an example');

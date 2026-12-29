@@ -245,7 +245,7 @@ The job keeps the line shapes it already has. If BART changes a route's shape wi
 | `npm run test:timetable` | The timetable update and its checks |
 | `npm run test:screen` | The page in real browsers, with recorded departures from `tools/screen/departures.json` |
 
-No test contacts BART. On GitHub the screen tests also run in Safari's engine.
+No test contacts BART. On GitHub the screen tests also run in Safari's engine, at an iPhone's size but not its sharpness: GitHub's machines have no graphics chip, and drawing the hills that sharply froze the page now and then.
 
 ## When something breaks
 

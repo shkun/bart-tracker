@@ -98,7 +98,7 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
 #leaveTrains .next h3{font:700 26px/1.15 "Barlow Condensed",Barlow,sans-serif}
 .main{width:100%;min-height:44px;margin-top:10px;border-radius:12px;background:var(--ink);color:var(--surface);font-weight:600;cursor:pointer}
 .next .keep{font-size:14px!important;margin-top:8px!important}
-#reminder{margin-top:10px;padding:10px 14px 12px;background:var(--raised);border:2px solid var(--ink);border-radius:14px}
+#reminder{scroll-margin:14px;margin-top:10px;padding:10px 14px 12px;background:var(--raised);border:2px solid var(--ink);border-radius:14px}
 #reminder h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0;font:700 26px/1.15 "Barlow Condensed",Barlow,sans-serif}
 #reminder .train{white-space:normal}
 #reminder .keep{font-size:14px!important}
