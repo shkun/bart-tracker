@@ -88,6 +88,10 @@ While the map moves, `app.js` draws in MapLibre's `render` event (`onMoved` in `
 
 Coordinates in `schedule.js` are metres from a point in the middle of the Bay. The constants for this are in both `tools/build_schedule.py` (`LAT0`, `LON0`, `R`) and the top of `map.js`, and they must match.
 
+### Fingers on the panel
+
+Only the map and the text inside the cards may move under a finger, never the page. MapLibre looks after the map. For the rest, `touch-action` in `style.css` stops a pinch from enlarging the page, and `app.js` puts `fits` on the panel when it has nothing to scroll, so that a swipe there doesn't pull the whole page along on an iPhone. A new part that scrolls needs `touch-action: pan-y` of its own.
+
 ### Ride back
 
 BART's whole minutes make every arrival a window with an earliest and a latest time. `rideback.js` narrows the windows as new answers come in. A change is "safe" if it works even when the train out is as late, and the train home as early, as the windows allow. It needs 1 minute, or 2 where the directions aren't known to share a platform. The stations that share one are listed in `SHARED`; that list comes from Wikipedia and nycsubway.org, not from BART.
