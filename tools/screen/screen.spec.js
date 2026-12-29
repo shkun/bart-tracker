@@ -679,6 +679,7 @@ test('the panel can be pulled up on a phone, and a tap on the map lowers it', as
   await page.touchscreen.tap(20, 60);
   await expect.poll(height).toBeLessThan(0.47);
   const drag = async by => {
+    await page.locator('#side').evaluate(e => Promise.allSettled(e.getAnimations().map(a => a.finished))); // it has come to rest
     const b = await pull.boundingBox(), x = b.x + b.width / 2, y = b.y + 12;
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + by / 2); await page.mouse.move(x, y + by); await page.mouse.up();
   };

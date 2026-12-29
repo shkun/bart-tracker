@@ -341,10 +341,11 @@
   pull.onclick = () => { if (!pulled) setTall(!side.classList.contains('tall')); pulled = false; };
 
   // Whether the whole panel fits, with nothing to scroll. style.css then keeps a swipe on it from moving the page.
-  const fits = new ResizeObserver(() => {
+  // In the next frame, because this can show or hide the bar, and an observer may not resize what it watches.
+  const fits = new ResizeObserver(() => requestAnimationFrame(() => {
     side.classList.toggle('fits', side.scrollHeight <= side.clientHeight + 1); // 1 for rounding
     if (!from && side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); // nothing more to show
-  });
+  }));
   for (const e of [$('side'), ...$('side').children]) fits.observe(e);
 
   // ---- credits: on a small screen they fold into a button after 5 seconds, or once the map is touched, as OpenStreetMap allows
