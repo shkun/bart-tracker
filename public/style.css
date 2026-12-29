@@ -187,18 +187,15 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
   #help>header{padding:8px 8px 8px 18px}
   #helpText{padding:18px 18px calc(28px + var(--bottom))}
   #side{top:auto;left:0;right:0;bottom:0;width:auto;max-height:46%;padding:0 0 var(--bottom);gap:0;display:block;pointer-events:auto;background:var(--surface);border:1px solid var(--hair);border-radius:20px 20px 0 0;box-shadow:var(--shadow)}
-  #side{scroll-padding-top:26px;transition:max-height .25s ease-out}
-  #side.tall{max-height:calc(100% - var(--top) - 72px)}
-  #side.pulling{transition:none}
-  /* The bar to pull the panel up by, when there is more to see. */
+  #side{scroll-padding-top:26px}
+  #side:is(.tall,.pulling){max-height:calc(100% - var(--top) - 72px)}
+  /* The bar to pull the panel up or down by. */
   #pull{display:block;position:sticky;z-index:1;top:0;width:100%;height:26px;background:var(--surface);cursor:grab}
   #pull::before{content:"";display:block;width:40px;height:5px;margin:auto;border-radius:3px;background:var(--soft);opacity:.55}
   #pull:focus-visible{outline-offset:-4px}
-  #side.fits:not(.tall,.pulling) #pull{display:none}
-  #side:is(:not(.fits),.tall,.pulling) :is(#train,#stop){margin-top:0}
   .card,.linesFolded #panel{background:none;border:0;border-radius:0;box-shadow:none;padding:14px 16px}
   #train,.hasStation #stop{min-height:0;overflow:visible}
-  #train,#stop{margin:14px 16px 0;padding:12px 14px;background:var(--raised);border:1px solid var(--rule);border-radius:14px}
+  #train,#stop{margin:0 16px;padding:12px 14px;background:var(--raised);border:1px solid var(--rule);border-radius:14px}
   h1{font-size:26px}#status{margin-bottom:0}
   #lines{margin-top:8px}
   #side.fits{touch-action:none} /* nothing to scroll, so a swipe would pull the page */
@@ -210,7 +207,6 @@ h1{font:700 32px/1 "Barlow Condensed",Barlow,sans-serif;margin:0}
   .hasTrain #stop{display:none}
   #credit{top:0;bottom:auto;left:0;right:calc(64px + var(--right));padding:calc(3px + var(--top)) 10px 3px;border-radius:0 0 8px 0;line-height:1.25}
 }
-@media(prefers-reduced-motion:reduce){#side{transition:none!important}}
 /* A phone on its side. */
 @media(max-height:500px) and (min-width:701px){
   .hasTrain #stop{display:none}

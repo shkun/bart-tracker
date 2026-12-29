@@ -139,9 +139,12 @@
     try { saved = localStorage.getItem(key); } catch { /* no storage */ }
     fold(key, saved ? saved === '1' : FOLDS[key][2]);
     $(FOLDS[key][0]).onclick = () => {
-      fold(key, !isFolded(key)); panel();
-      try { localStorage.setItem(key, isFolded(key) ? '1' : '0'); } catch { /* no storage */ }
+      keepFold(key, !isFolded(key)); panel(); lower();
     };
+  }
+  function keepFold(key, on) {
+    fold(key, on);
+    try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* no storage */ }
   }
 
   for (const id of Object.keys(S.stations).sort((a, b) => label(a).localeCompare(label(b), 'en', { numeric: true }))) $('station').append(el('option', label(id), { value: id }));
@@ -299,7 +302,7 @@
   M.onClick((x, y) => {
     const t = nearest(x, y), s = !t && M.stationAt(x, y);
     pick.train = t ? t.id : null;
-    setTall(false); // whoever taps the map wants to see it
+    glide(rest(), () => setTall(false)); // whoever taps the map wants to see it
     if (s) { where(''); fold('stopFolded', false); return setStation(s); }
     panel();
     // On a phone the card opens over the lower part of the map. Keep what was tapped in view.
@@ -314,41 +317,67 @@
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
-  // ---- on a phone, the panel takes up to HALF of the screen, or nearly all of it once its bar is tapped or pulled up
+  // ---- on a phone, a bar on top of the panel makes it larger or smaller, one step at a time:
+  // both sections folded, then the station, up to HALF of the screen, then all there is, up to nearly the whole screen
   const HALF = 0.46; // as in style.css and map.js
   const side = $('side'), pull = $('pull');
   let from = null, pulled = false; // where a finger took hold of the bar, and whether it moved
-  function setTall(on) {
-    side.classList.toggle('tall', on);
-    pull.setAttribute('aria-expanded', on);
-    pull.title = on ? 'Show less of the panel' : 'Show more of the panel';
-    pull.setAttribute('aria-label', pull.title);
+  function setTall(on) { side.classList.toggle('tall', on); nameBar(); }
+  const lower = () => { if (side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); }; // a tall panel with nothing more to show
+  const fitsNow = () => side.scrollHeight <= side.clientHeight + 1; // 1 for rounding
+  // What the next step up or down does, or null if there is none.
+  function step(up) {
+    if (up) {
+      if (!pick.train && isFolded('stopFolded')) return () => keepFold('stopFolded', false);
+      if (!side.classList.contains('tall') && !fitsNow()) return () => setTall(true);
+      return isFolded('linesFolded') ? () => { keepFold('linesFolded', false); setTall(true); } : null;
+    }
+    if (side.classList.contains('tall')) return () => setTall(false);
+    if (pick.train) return () => { pick.train = null; };
+    return isFolded('stopFolded') && isFolded('linesFolded') ? null : () => { keepFold('stopFolded', true); keepFold('linesFolded', true); };
   }
-  setTall(false);
-  pull.onpointerdown = e => { from = { y: e.clientY, height: side.offsetHeight }; pulled = false; pull.setPointerCapture(e.pointerId); };
+  // A tap makes a tall panel smaller and any other larger, if it can.
+  const byTap = () => { const up = !side.classList.contains('tall') && step(true); return { up: !!up, go: up || step(false) }; };
+  function nameBar() {
+    const { up } = byTap(), name = up ? 'Show more of the panel' : 'Show less of the panel';
+    if (pull.title === name) return;
+    pull.title = name; pull.setAttribute('aria-label', name); pull.setAttribute('aria-expanded', !up);
+  }
+  // The height now, also halfway through a glide, which ends here.
+  function rest() { const h = side.offsetHeight; for (const a of side.getAnimations()) a.cancel(); return h; }
+  // Glide from one height to the next.
+  function glide(start, change) {
+    if (change) { change(); panel(); }
+    nameBar();
+    const end = side.offsetHeight;
+    if (start !== end && innerWidth <= 700 && !matchMedia('(prefers-reduced-motion: reduce)').matches) side.animate([{ height: start + 'px', maxHeight: 'none' }, { height: end + 'px', maxHeight: 'none' }], { duration: 250, easing: 'ease-out' });
+  }
+  pull.onpointerdown = e => { from = { y: e.clientY, height: rest() }; side.style.height = from.height + 'px'; side.classList.add('pulling'); pulled = false; pull.setPointerCapture(e.pointerId); };
   pull.onpointermove = e => {
     if (!from) return;
     const up = from.y - e.clientY;
     if (!pulled && Math.abs(up) < 6) return;
     pulled = true;
-    side.classList.add('pulling');
-    side.style.maxHeight = `min(${Math.max(120, from.height + up)}px, 100% - var(--top) - 72px)`;
+    side.style.height = Math.max(80, from.height + up) + 'px';
   };
   const letGo = e => {
     if (!from) return;
-    const up = from.y - e.clientY;
+    const up = from.y - e.clientY, start = side.offsetHeight;
     from = null;
-    side.classList.remove('pulling'); side.style.maxHeight = '';
-    if (pulled && e.type === 'pointerup' && Math.abs(up) > 30) setTall(up > 0);
+    side.classList.remove('pulling'); side.style.height = '';
+    if (pulled) glide(start, e.type === 'pointerup' && Math.abs(up) > 30 && step(up > 0));
   };
   pull.onpointerup = pull.onpointercancel = letGo;
-  pull.onclick = () => { if (!pulled) setTall(!side.classList.contains('tall')); pulled = false; };
+  pull.onclick = () => { if (!pulled) { const start = rest(); glide(start, byTap().go); } pulled = false; };
+  nameBar();
 
   // Whether the whole panel fits, with nothing to scroll. style.css then keeps a swipe on it from moving the page.
-  // In the next frame, because this can show or hide the bar, and an observer may not resize what it watches.
+  // In the next frame, because an observer may not resize what it watches.
   const fits = new ResizeObserver(() => requestAnimationFrame(() => {
-    side.classList.toggle('fits', side.scrollHeight <= side.clientHeight + 1); // 1 for rounding
-    if (!from && side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); // nothing more to show
+    if (from) return;
+    side.classList.toggle('fits', fitsNow());
+    lower();
+    nameBar();
   }));
   for (const e of [$('side'), ...$('side').children]) fits.observe(e);
 

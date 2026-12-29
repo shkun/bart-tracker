@@ -113,7 +113,7 @@ The published map opens underground, with trains from the timetable. `tools/stam
 
 Only the map and the text inside the cards may move under a finger, never the page. MapLibre looks after the map. For the rest, `touch-action` in `style.css` stops a pinch from enlarging the page, and `app.js` puts `fits` on the panel when it has nothing to scroll, so that a swipe there doesn't pull the whole page along on an iPhone. A new part that scrolls needs `touch-action: pan-y` of its own.
 
-On a phone the panel takes up to 46% of the screen (`HALF` in `app.js`, `max-height` in `style.css` and `room` in `map.js` must match). Its bar (`#pull`) makes it `tall`, by a tap or by pulling, and shows only when there is more to see. Tapping the map makes the panel small again. This isn't saved.
+On a phone the panel takes up to 46% of the screen (`HALF` in `app.js`, `max-height` in `style.css` and `room` in `map.js` must match). Its bar (`#pull`) is always there and moves it one step at a time (`step` in `app.js`): both sections folded, the station open, and `tall`, which shows everything, up to nearly the whole screen. Where everything already fits, a step up opens the list of trains. With a train's card open, a step down closes it. Tapping the map makes a tall panel small again. The folds are saved, being tall isn't.
 
 ### Credits
 

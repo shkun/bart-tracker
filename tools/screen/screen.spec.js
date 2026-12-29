@@ -693,33 +693,61 @@ test('fingers never move or enlarge the page itself', async ({ page, isMobile, b
   expect(await scrolled('#helpText')).toBeGreaterThan(20);
 });
 
-test('the panel can be pulled up on a phone, and a tap on the map lowers it', async ({ page, isMobile }) => {
+// The bar once went away whenever everything fitted, as with the list of trains folded, and could only make the panel larger.
+test('the bar moves the panel up and down on a phone, a step at a time, whatever is folded', async ({ page, isMobile }) => {
   await open(page);
-  const pull = page.locator('#pull'), height = async () => (await page.locator('#side').boundingBox()).height / page.viewportSize().height;
-  await expect(pull).toBeHidden(); // nothing more to show
-  await page.selectOption('#station', 'EMBR');
+  const pull = page.locator('#pull'), side = page.locator('#side'), lines = page.locator('#lines'), picker = page.locator('#station');
   if (!isMobile) return expect(pull).toBeHidden();
-  await expect(pull).toBeVisible();
-  expect(await height()).toBeLessThan(0.47);
-  await pull.click();
-  await expect.poll(height).toBeGreaterThan(0.7);
-  await expect(pull).toHaveAttribute('aria-expanded', 'true');
-  await finished(page);
-  await page.touchscreen.tap(20, 60);
-  await expect.poll(height).toBeLessThan(0.47);
+  const still = () => side.evaluate(e => Promise.allSettled(e.getAnimations().map(a => a.finished)));
+  const height = async () => { await still(); return (await side.boundingBox()).height / page.viewportSize().height; };
   const drag = async by => {
-    await page.locator('#side').evaluate(e => Promise.allSettled(e.getAnimations().map(a => a.finished))); // it has come to rest
+    await still();
     const b = await pull.boundingBox(), x = b.x + b.width / 2, y = b.y + 12;
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + by / 2); await page.mouse.move(x, y + by); await page.mouse.up();
   };
+  // No station yet and the list of trains folded: everything fits, and the bar still works both ways.
+  await expect(lines).toBeHidden();
+  await drag(120);
+  await expect(picker).toBeHidden();
+  await expect.poll(height).toBeLessThan(0.2);
+  await drag(120); // as small as it gets
+  await expect(pull).toBeVisible();
+  await drag(-120);
+  await expect(picker).toBeVisible();
+  await expect(lines).toBeHidden();
+  await drag(-120);
+  await expect(lines).toBeVisible();
+  await expect.poll(height).toBeGreaterThan(0.6);
+  // Folding the list makes the panel small again at once, also for a station chosen in the same moment.
+  await page.evaluate(() => {
+    document.querySelector('#fold').click();
+    const s = document.querySelector('#station'); s.value = 'EMBR'; s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // With a station: half, tall and back, then folded.
+  await expect.poll(height).toBeLessThan(0.47);
   await drag(-150);
   await expect.poll(height).toBeGreaterThan(0.7);
+  await expect(lines).toBeHidden();
   await drag(150);
+  await expect.poll(height).toBeLessThan(0.47);
+  await expect(picker).toBeVisible();
+  await drag(150);
+  await expect(picker).toBeHidden();
+  // By taps: open the station, make it tall, and small again.
+  await pull.click();
+  await expect(picker).toBeVisible();
   await expect.poll(height).toBeLessThan(0.47);
   await pull.click();
   await expect.poll(height).toBeGreaterThan(0.7);
-  await page.click('#foldStop'); // now it all fits
-  await expect(pull).toBeHidden();
+  await expect(pull).toHaveAttribute('aria-label', 'Show less of the panel');
+  await pull.click();
+  await expect.poll(height).toBeLessThan(0.47);
+  // A tap on the map lowers a tall panel.
+  await pull.click();
+  await expect.poll(height).toBeGreaterThan(0.7);
+  await finished(page);
+  await page.touchscreen.tap(20, 60);
+  await expect.poll(height).toBeLessThan(0.47);
 });
 
 test('the credits fold into a button on a phone, and open again', async ({ page, isMobile }) => {
