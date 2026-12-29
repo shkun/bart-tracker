@@ -1,9 +1,9 @@
 // The "Time to leave" section of the station card, the reminder that is waiting, and the message when it is time.
 // The page tells you while it is open, and the feed does when it is closed (pushes.js), where the browser can.
 (function () {
-  // tools: el, bubble, label, clock, base (from app.js)
+  // tools: el, bubble, label, clock, base (from app.js), messages (messages.js)
   function create(S, model, R, tools) {
-    const { el, bubble, label, clock, base } = tools;
+    const { el, bubble, label, clock, base, messages } = tools;
     const $ = id => document.getElementById(id);
     const L = window.Leave.create(S, model, R);
     const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -22,9 +22,9 @@
     const trainName = t => t.destName || label(t.dest);
     const setReminder = r => { reminder = r; const { id, ...rest } = r || {}; write('reminder', r && rest); };
 
-    const pushes = window.Pushes.create(base, () => onChange());
+    const pushes = window.Pushes.create(base, 'pushed', () => onChange());
     // The rider set, changed or ended the reminder, so the feed has to know too.
-    const change = r => { setReminder(r); pushes.set(r); if (!r) $('notice').hidden = true; };
+    const change = r => { setReminder(r); pushes.set(r); if (!r) messages.hide('leave'); };
 
     // ---- choices
     for (const m of [...Array(30).keys()].map(i => i + 1).concat(35, 40, 45, 50, 55, 60)) $('walk').append(el('option', m + ' min', { value: m }));
@@ -51,8 +51,7 @@
       onChange();
       // On a phone the box is above the part of the card that is in view.
       $('reminder').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      // Browsers only ask when a button was pressed. Not every browser can, and the answer may be no.
-      try { if (Notification.permission === 'default') await Notification.requestPermission(); } catch { /* the message still shows on the page */ }
+      await messages.allow();
       if (reminder) pushes.set(reminder);
       onChange();
     }
@@ -105,30 +104,17 @@
     }
 
     // ---- the message
-    function notice({ title, body }, tag) {
-      $('noticeTag').textContent = tag || 'BART map';
-      $('noticeTitle').textContent = title; $('noticeBody').textContent = body;
-      $('notice').hidden = false;
-    }
-    $('noticeClose').onclick = () => { $('notice').hidden = true; };
     function example() {
       const p = el('p'), b = el('button', 'See an example', { class: 'link', type: 'button', 'data-train': 'example' });
-      b.onclick = () => { const now = Date.now(); notice(L.message({ mid: now + (walk() + 2) * 60e3, walk: walk() }, 'leave', now, true, { station: label(station), train: label('DUBL') }), 'Example'); };
+      b.onclick = () => { const now = Date.now(); messages.show('leave', L.message({ mid: now + (walk() + 2) * 60e3, walk: walk() }, 'leave', now, true, { station: label(station), train: label('DUBL') }), 'Example'); };
       p.append(b);
       return p;
     }
     function tell(what, now, live) {
       const m = L.message(reminder, what, now, live, { station: label(reminder.station), train: trainName(reminder) }, L.after(reminder, now));
       if (!m) return;
-      notice(m);
-      // Also through the computer's own notifications, for when another tab or app is in front. The feed's message does that too.
-      if (!pushes.on()) try { if (Notification.permission === 'granted') { const n = new Notification(m.title, { body: m.body, icon: 'icons/icon-192.png', tag: 'leave' }); n.onclick = () => { window.focus(); n.close(); }; } } catch { /* phones allow this only from a service worker */ }
-    }
-    const permission = () => { try { return Notification.permission; } catch { return null; } };
-    function keep() {
-      if (pushes.on()) return "You'll get a notification, even with the map closed.";
-      if (navigator.standalone === false) return 'Keep this page open and on the screen. To be told with the map closed, first add it to your Home Screen.';
-      return permission() === 'granted' ? 'Keep this page open. On a phone, keep it on the screen.' : (permission() === 'denied' ? 'Notifications are turned off for the map. ' : '') + 'Keep this page open and on the screen.';
+      messages.show('leave', m);
+      if (!pushes.on()) messages.notify('leave', m); // or else the feed does
     }
 
     // ---- the reminder that is waiting, shown whichever station or section is open
@@ -137,7 +123,7 @@
       if (!reminder) return [];
       const r = reminder, head = el('h3', headline()), p = el('p'), b = el('button', r.told === 'leave' && !r.gone ? "I've left" : r.gone || r.told ? 'Done' : 'Cancel', { class: 'solo', type: 'button', 'aria-label': r.told === 'leave' && !r.gone ? "I've left, so don't remind me again" : r.gone || r.told ? 'Clear the reminder' : 'Cancel the reminder' });
       // Someone on the way still wants to see when the train comes, but no second message.
-      b.onclick = () => { if (r.told === 'leave' && !r.gone) { setReminder(L.tell(r, 'again', Date.now())); pushes.set(null); $('notice').hidden = true; } else change(null); onChange(); };
+      b.onclick = () => { if (r.told === 'leave' && !r.gone) { setReminder(L.tell(r, 'again', Date.now())); pushes.set(null); messages.hide('leave'); } else change(null); onChange(); };
       head.append(b);
       const t = el('span', null, { class: 'train' }); t.append(bubble(r.color, r.end), trainName(r));
       p.append(t, r.gone ? ` may be canceled. Choose another train at ${label(r.station)}.` : ` reaches ${label(r.station)} at about ${clock(r.mid)}, ${r.walk} min walk`);
@@ -145,7 +131,7 @@
       const why = { gone: 'The one before may be canceled, so this is now the next train.', missed: "You can't catch the one before any more, so this is now the next train.", sooner: 'A sooner train is running late, so you can catch that one.' }[r.moved];
       if (why && !r.gone && !r.told) out.push(el('p', why));
       if (!r.gone && !live) out.push(el('p', "BART's live times are unavailable, so this uses its last ones."));
-      if (!r.gone && !r.told) out.push(el('p', keep(), { class: 'keep' }));
+      if (!r.gone && !r.told) out.push(el('p', messages.keep(pushes.on()), { class: 'keep' }));
       return out;
     }
 
@@ -168,6 +154,8 @@
         if (r) setReminder(L.advance(r, at)); else change(null);
       },
       waiting: () => !!reminder,
+      // They are at the station, so there is nothing more to say about walking there.
+      arrived(at) { if (reminder && reminder.station === at && reminder.told === 'leave') change(null); },
       headline: () => (reminder ? headline() : ''),
       draw(id, open, now, live) {
         if (reminder && L.over(reminder, now)) change(null);

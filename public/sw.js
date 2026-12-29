@@ -1,9 +1,9 @@
-// Runs in the browser even when the map is closed, only to show a "Time to leave" message that the feed sends.
+// Runs in the browser even when the map is closed, only to show a reminder's message that the feed sends.
 // It keeps no files and sees none of the map's requests.
 self.addEventListener('push', e => {
   let m = {};
   try { m = e.data.json(); } catch { /* a message has to be shown anyway */ }
-  e.waitUntil(self.registration.showNotification(m.title || 'BART map', { body: m.body || 'Open the map to see your train.', icon: 'icons/icon-192.png', tag: 'leave', renotify: true }));
+  e.waitUntil(self.registration.showNotification(m.title || 'BART map', { body: m.body || 'Open the map to see your train.', icon: 'icons/icon-192.png', tag: m.tag || 'leave', renotify: true }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

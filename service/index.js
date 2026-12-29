@@ -1,5 +1,5 @@
 // The live feed for the public map. It asks BART at most once every 20 seconds, only when a map is open, a
-// reminder is waiting or Google checks /health, and shares each answer with everyone. It also sends the Time to leave
+// reminder is waiting or Google checks /health, and shares each answer with everyone. It also sends the reminders'
 // messages. Runs on Google Cloud Run.
 const http = require('http');
 const zlib = require('zlib');
@@ -65,7 +65,7 @@ async function health() {
   return { ok: false, state: stuck ? 'BART has not updated its departures since ' + d.root.time : problem };
 }
 
-// Time to leave messages need a key to send them with and a queue to wait in. Without those the feed does the rest.
+// The reminders' messages need a key to send them with and a queue to wait in. Without those the feed does the rest.
 const { PUSH_KEY, TASKS_QUEUE } = process.env;
 const Reminders = PUSH_KEY && TASKS_QUEUE && require('./reminders.js');
 let self = ''; // the feed's own address, as Google passes it on

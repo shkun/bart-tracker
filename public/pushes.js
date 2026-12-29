@@ -1,8 +1,8 @@
-// Asks the feed to send the "Time to leave" message to this device, so that it arrives with the map closed.
+// Asks the feed to send the messages of a reminder to this device, so that they arrive with the map closed.
 (function () {
-  // base: the feed's address, up to the last slash.
-  function create(base, onChange) {
-    const KEY = 'pushed'; // the number of the reminder that the feed has, to cancel it with
+  // base: the feed's address, up to the last slash. KEY: where to save the number of the reminder that the feed has,
+  // to cancel it with. Each kind of reminder has its own.
+  function create(base, KEY, onChange) {
     let id = null, job = Promise.resolve(), latest = 0;
     try { id = localStorage.getItem(KEY); } catch { /* no storage */ }
     const save = next => { id = next; try { next ? localStorage.setItem(KEY, next) : localStorage.removeItem(KEY); } catch { /* no storage */ } };
@@ -28,8 +28,7 @@
       job = job.then(async () => {
         if (id) { await ask('reminders/' + id, { method: 'DELETE' }); save(null); onChange(); }
         if (mine !== latest || !reminder || !can()) return;
-        const { station, to, walk, next, key, color, end, dest, lo, hi, mid } = reminder;
-        const body = JSON.stringify({ sub: await subscription(), station, to, walk, next, key, color, end, dest, lo, hi, mid });
+        const body = JSON.stringify({ sub: await subscription(), ...reminder });
         if (mine !== latest) return;
         save((await ask('reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).id);
         onChange();

@@ -249,8 +249,8 @@ test("there is no second message for someone who says they've left", async ({ pa
   await expect(page.locator('#notice')).toBeHidden();
 });
 
-test('asks the feed to send the message when the map is closed, and takes it back', async ({ page, feed }) => {
-  const asked = [];
+// A browser that takes messages from the feed. What the page asks the feed goes into `asked`.
+async function pushable(page, asked) {
   await notifications(page, 'granted');
   await page.addInitScript(() => {
     window.PushManager ||= class {};
@@ -259,6 +259,11 @@ test('asks the feed to send the message when the map is closed, and takes it bac
   });
   await page.route('**/api/push-key', route => route.fulfill({ json: { key: Buffer.alloc(65, 4).toString('base64url') } }));
   await page.route('**/api/reminders**', route => { const q = route.request(); asked.push([q.method(), new URL(q.url()).pathname, q.postDataJSON()]); return route.fulfill({ json: { id: 'abc' + asked.length } }); });
+}
+
+test('asks the feed to send the message when the map is closed, and takes it back', async ({ page, feed }) => {
+  const asked = [];
+  await pushable(page, asked);
   await openLeave(page);
   await remind(page).first().click();
   await expect(page.locator('#reminder')).toContainText("You'll get a notification, even with the map closed.");
@@ -368,6 +373,92 @@ test('a reminder can be canceled, and a longer walk moves it', async ({ page }) 
   await expect(page.locator('#leaveTo')).toHaveValue('DUBL');
 });
 
+// From Powell, riding back on the SFO/Millbrae train in 3 minutes. It gets to 16th St Mission in 7, and the Dublin train in 12.
+async function rideBack(page) {
+  await open(page);
+  await page.selectOption('#station', 'POWL');
+  await page.click('#tabRide');
+  await page.selectOption('#home', 'BLUE0');
+  await expect(page.locator('#advice h3')).toHaveText('Ride back to 16th St MissionSafe');
+}
+const rideReminder = page => page.locator('#rideReminder');
+
+test('Ride back reminds you to get off one stop before, and stays until your train home has left', async ({ page, feed }) => {
+  await notifications(page, 'granted');
+  await rideBack(page);
+  await page.locator('#advice .main').click();
+  await expect(rideReminder(page)).toBeInViewport({ ratio: 1 });
+  await expect(rideReminder(page).locator('h3')).toHaveText('Get off at 16th St MissionCancel');
+  await expect(rideReminder(page)).toContainText(/SFO\/Millbrae leaves Powell in [23] min, gets there in [67] min/);
+  await expect(rideReminder(page)).toContainText('Dublin/Pleasanton comes about 5 min after you');
+  await expect(rideReminder(page)).toContainText('You get a message one stop before. Keep this page open.');
+  await expect(page.locator('#advice .main')).toHaveText('Reminder set');
+  await pass(page, feed, 2);
+  await expect(page.locator('#notice')).toBeHidden();
+  await pass(page, feed, 4);
+  await expect(page.locator('#notice')).toContainText('Get off at 16th St Mission');
+  await expect(page.locator('#notice')).toContainText("It's the stop after Civic Center. Your Dublin/Pleasanton train gets there about 5 min after you.");
+  expect(await page.evaluate(() => window.sent)).toHaveLength(1);
+  await reopen(page); // it is still there, and says nothing twice
+  await expect(rideReminder(page)).toContainText('Get off at 16th St Mission');
+  await expect(page.locator('#notice')).toBeHidden();
+  await pass(page, feed, 8);
+  await expect(rideReminder(page).locator('h3')).toHaveText(/^Board your train in [34] minDone$/);
+  await expect(page.locator('#notice')).toBeHidden(); // no second one
+  await pass(page, feed, 13);
+  await expect(rideReminder(page)).toBeHidden();
+});
+
+test('a Ride back reminder can be canceled, from the box and from the button that set it', async ({ page }) => {
+  await rideBack(page);
+  const button = page.locator('#advice .main');
+  await button.click();
+  await page.getByRole('button', { name: 'Cancel the reminder to get off' }).first().click();
+  await expect(rideReminder(page)).toBeHidden();
+  await button.click();
+  await expect(rideReminder(page)).toBeVisible();
+  await button.click();
+  await expect(rideReminder(page)).toBeHidden();
+  await expect(button).toHaveText('Remind me');
+  // Another train back has a reminder of its own, in place of the first.
+  await button.click();
+  await page.locator('#advice .other button').first().click();
+  await expect(page.locator('#advice [aria-pressed=true]')).toHaveCount(1);
+  await expect(button).toHaveText('Remind me');
+});
+
+test('says so when the plan for riding back changes', async ({ page, feed }) => {
+  await rideBack(page);
+  await page.locator('#advice .main').click();
+  // The Dublin trains now come 4 minutes sooner, and still do a minute later.
+  for (const t of [1, 2]) {
+    feed.root = { station: RECORDED.root.station.map(s => ({ ...s, etd: s.etd.map(e => ({ ...e, estimate: e.estimate.map(m => ({ ...m, minutes: String((+m.minutes || 0) - t - (e.abbreviation === 'DUBL' ? 4 : 0)) })).filter(m => m.minutes > 0) })) })) };
+    await pass(page, feed, t);
+  }
+  await expect(page.locator('#notice')).toContainText('Change of plan: get off at Civic Center');
+  await expect(page.locator('#notice')).toContainText('16th St Mission is too tight now.');
+  await expect(rideReminder(page)).toContainText('Get off at Civic Center');
+  await expect(rideReminder(page)).toContainText('16th St Mission became too tight.');
+});
+
+test('asks the feed to send the message for riding back, and keeps the two reminders apart', async ({ page }) => {
+  const asked = [];
+  await pushable(page, asked);
+  await openLeave(page);
+  await remind(page).first().click();
+  await expect(page.locator('#reminder')).toContainText('even with the map closed');
+  await page.selectOption('#station', 'POWL');
+  await page.click('#tabRide');
+  await page.selectOption('#home', 'BLUE0');
+  await page.locator('#advice .main').click();
+  await expect(rideReminder(page)).toContainText("You'll get a notification, even with the map closed.");
+  expect(asked.map(a => a[0])).toEqual(['POST', 'POST']);
+  expect(asked[1][2]).toMatchObject({ sub: { endpoint: 'https://push.example/me' }, kind: 'ride', station: 'POWL', off: '16TH', back: { color: 'RED', end: 1 }, train: { key: 'BLUE-DUBL' } });
+  await page.locator('#advice .main').click();
+  await expect.poll(() => asked.slice(2).map(a => a.slice(0, 2))).toEqual([['DELETE', '/api/reminders/abc2']]);
+  await expect(page.locator('#reminder')).toBeVisible();
+});
+
 test('shows the last train that is out of reach, and only that one', async ({ page }) => {
   await openLeave(page);
   await page.selectOption('#walk', '25');
@@ -396,6 +487,7 @@ test('fits the screen', async ({ page }) => {
   await page.selectOption('#station', 'EMBR');
   for (const tab of ['#tabBoard', '#tabRide', '#tabLeave']) {
     await page.click(tab);
+    if (tab === '#tabRide') { await page.selectOption('#station', 'POWL'); await page.selectOption('#home', 'BLUE0'); await page.locator('#advice .main').click(); }
     if (tab === '#tabLeave') { await page.selectOption('#leaveTo', 'DUBL'); await remind(page).first().click(); }
     const wide = await page.evaluate(() => [...document.querySelectorAll('#side, #side *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length);
     expect(wide).toBe(0);

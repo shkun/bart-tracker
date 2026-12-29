@@ -1,8 +1,8 @@
 // The "Ride back" section of the station card: the choices and the advice.
 (function () {
-  // R: RideBack, kept up to date by app.js. tools: el, bubble, label, NAMES, ENDS (from app.js)
+  // R: RideBack, kept up to date by app.js. tools: el, bubble, label, NAMES, ENDS (from app.js), reminder (getoffview.js)
   function create(S, R, tools) {
-    const { el, bubble, label, NAMES, ENDS } = tools;
+    const { el, bubble, label, NAMES, ENDS, reminder } = tools;
     const $ = id => document.getElementById(id);
     const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
     const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* no storage */ } };
@@ -38,7 +38,14 @@
       $('advice').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
 
-    function option({ back, change: c, tight }) {
+    // Reminds you to get off, for this train back. `big` is the one for the suggestion.
+    function remind(way, big) {
+      const mine = reminder.isMine(way.back), b = el('button', mine ? 'Reminder set' : 'Remind me', { class: big ? 'main' : 'solo', type: 'button', 'data-train': way.back.id, 'aria-pressed': mine, 'aria-label': mine ? 'Cancel the reminder to get off' : `Remind me to get off at ${label(way.change.station)}, on the ${name(way.back)} train` });
+      b.onclick = () => (mine ? reminder.cancel() : reminder.set(way, station));
+      return b;
+    }
+    function option(way) {
+      const { back, change: c, tight } = way;
       const box = el('div', null, { class: 'option' }), head = el('h3', `Ride back to ${label(c.station)}`), ol = el('ol');
       head.append(chip(c));
       ol.append(
@@ -47,11 +54,13 @@
         step(['Board ', train(c.train)], inMin(c.on.mid)));
       box.append(head, ol, el('p', `${about(c.gap)} to change trains${c.cross ? ', on another platform' : ''}. ${c.worst >= 0 ? 'You get home at the same time.' : 'You could miss your train.'}`));
       if (tight) box.append(el('p', `You might make it to ${label(tight.station)}, but with only about ${about(tight.gap)} to change trains.`, { class: 'risk' }));
+      box.append(remind(way, true), el('p', 'Press it as you board. You get a message one stop before you get off.', { class: 'keep' }));
       return box;
     }
 
     // The rest of the trains going the other way, also the ones that don't work, with the reason.
-    function other({ back, board, here, change: c, near }) {
+    function other(way) {
+      const { back, board, here, change: c, near } = way;
       const row = el('div', null, { class: 'other' }), p = el('p');
       p.append(train(back), here ? ' here now' : ' ' + inMin(board.mid), el('br'));
       if (c) {
@@ -60,6 +69,7 @@
         p.append(near.gap === null ? `Too late to meet your train at ${label(near.station)}` : near.gap > 0 ? `Too close: about ${about(near.gap)} to change at ${label(near.station)}` : `Your train leaves ${label(near.station)} before this one gets there`);
       }
       row.append(p);
+      if (c) row.append(remind(way));
       return row;
     }
 
@@ -93,7 +103,9 @@
         $('wayhome').hidden = !live || !R.homes(id).length;
         next.append(...nodes);
         if (next.innerHTML === drawn) return; // only redraw when something changed
+        const held = $('advice').contains(document.activeElement) ? document.activeElement.dataset.train : null;
         drawn = next.innerHTML; $('advice').replaceChildren(...nodes);
+        if (held) { const b = $('advice').querySelector(`[data-train="${held}"]`); if (b) b.focus({ preventScroll: true }); }
       },
     };
   }
