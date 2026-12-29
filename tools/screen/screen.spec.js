@@ -290,6 +290,8 @@ test('shows a message that the feed sends, without the page', async ({ playwrigh
     await cdp.send('ServiceWorker.enable');
     await page.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; });
     await cdp.send('ServiceWorker.deliverPushMessage', { origin: baseURL, registrationId: await found, data: JSON.stringify({ title: 'Leave now for Embarcadero', body: 'Your walk is 8 min.' }) });
+    // Asking for the list while Chromium is still putting the notification up makes it drop it, about 1 time in 14.
+    await page.waitForTimeout(1000);
     await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.title + '. ' + n.body))).toEqual(['Leave now for Embarcadero. Your walk is 8 min.']);
   } finally { await browser.close(); }
 });
