@@ -117,7 +117,7 @@
     if (innerWidth > 700 || folded()) r.bottom += inset('bottom'); // otherwise the panel's height has it
     return r;
   };
-  const clear = () => folded() ? { left: 60, right: 72, top: innerWidth > 700 ? 60 : 72, bottom: innerWidth > 700 ? 44 : 96 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
+  const clear = () => folded() ? { left: innerWidth > 700 ? 60 : 44, right: innerWidth > 700 ? 72 : 66, top: innerWidth > 700 ? 24 : 72, bottom: innerWidth > 700 ? 44 : 118 } : innerWidth > 700 ? { left: 396, right: 72, top: 24, bottom: innerHeight > 500 ? 44 : 72 } : { left: 44, right: 66, top: 80, bottom: (side.classList.contains('linesFolded') && !side.classList.contains('hasStation') ? side.offsetHeight : Math.round(innerHeight * 0.46)) + 22 };
   maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
   const map = new maplibregl.Map({
     container: 'map', style: style(), bounds: FULL, fitBoundsOptions: { padding: room() }, minZoom: 7, maxZoom: 17,

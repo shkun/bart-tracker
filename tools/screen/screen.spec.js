@@ -181,6 +181,29 @@ test('suggests where to ride back to', async ({ page }) => {
   await expect(page.locator('#advice')).toContainText('Other trains going the other way');
 });
 
+test("doesn't say to stay when the train that's here now would work", async ({ page }) => {
+  await open(page);
+  await page.selectOption('#station', 'EMBR');
+  await page.click('#tabRide');
+  await page.selectOption('#home', 'YELLOW0');
+  await expect(page.locator('#advice .stay')).toHaveText("You can only ride back on a train that's here now. If you can't board it right away, stay here.");
+  await expect(page.locator('#advice .other').first()).toContainText('here now');
+  await expect(page.locator('#advice .other').first().getByRole('button', { name: /^Remind me/ })).toBeVisible();
+});
+
+test('says at the station that live times are gone, in view on a phone too', async ({ page, feed }) => {
+  await open(page);
+  await page.selectOption('#station', 'EMBR');
+  await expect(page.locator('#stale')).toBeHidden();
+  feed.off = true;
+  await page.clock.setFixedTime(new Date(+day + 4 * 60e3));
+  await expect(page.locator('#stale')).toHaveText("BART's live times aren't coming in. These are from the timetable, so delays don't show.");
+  await expect(page.locator('#stale')).toBeInViewport({ ratio: 1 });
+  feed.off = false;
+  await pass(page, feed, 5);
+  await expect(page.locator('#stale')).toBeHidden();
+});
+
 // Minutes go by: the clock and BART's answers move on together.
 async function pass(page, feed, minutes) {
   feed.later = minutes;
@@ -631,10 +654,75 @@ test('fingers never move or enlarge the page itself', async ({ page, isMobile, b
   await pinch('#side');
   await swipe('#side');
   expect(await scrolled('#side')).toBeGreaterThan(20); // the panel itself still scrolls
+  await pinch('#pull');
+  await swipe('#pull');
+  await expect(page.locator('#side')).toHaveClass(/tall/); // a finger pulls the panel up
+  await page.click('#pull'); // down again, off the ? button
   await page.click('#helpOpen');
   for (const part of ['#helpText', '#help > header']) await pinch(part);
   await swipe('#helpText');
   expect(await scrolled('#helpText')).toBeGreaterThan(20);
+});
+
+test('the panel can be pulled up on a phone, and a tap on the map lowers it', async ({ page, isMobile }) => {
+  await open(page);
+  const pull = page.locator('#pull'), height = async () => (await page.locator('#side').boundingBox()).height / page.viewportSize().height;
+  await expect(pull).toBeHidden(); // nothing more to show
+  await page.selectOption('#station', 'EMBR');
+  if (!isMobile) return expect(pull).toBeHidden();
+  await expect(pull).toBeVisible();
+  expect(await height()).toBeLessThan(0.47);
+  await pull.click();
+  await expect.poll(height).toBeGreaterThan(0.7);
+  await expect(pull).toHaveAttribute('aria-expanded', 'true');
+  await finished(page);
+  await page.touchscreen.tap(20, 60);
+  await expect.poll(height).toBeLessThan(0.47);
+  const drag = async by => {
+    const b = await pull.boundingBox(), x = b.x + b.width / 2, y = b.y + 12;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + by / 2); await page.mouse.move(x, y + by); await page.mouse.up();
+  };
+  await drag(-150);
+  await expect.poll(height).toBeGreaterThan(0.7);
+  await drag(150);
+  await expect.poll(height).toBeLessThan(0.47);
+  await pull.click();
+  await expect.poll(height).toBeGreaterThan(0.7);
+  await page.click('#foldStop'); // now it all fits
+  await expect(pull).toBeHidden();
+});
+
+test('the credits fold into a button on a phone, and open again', async ({ page, isMobile }) => {
+  await open(page);
+  const text = page.locator('#creditText');
+  await expect(text).toBeVisible();
+  if (!isMobile) return expect(page.locator('#creditOpen')).toBeHidden();
+  await expect(text).toBeHidden();
+  await page.click('#creditOpen');
+  await expect(text).toContainText('OpenStreetMap');
+  await page.touchscreen.tap(200, 200);
+  await expect(text).toBeHidden();
+});
+
+test('the train card is only redrawn when it changes', async ({ page }) => {
+  await page.addInitScript(() => { let map; Object.defineProperty(window, 'BartMap', { get: () => map, set(m) { const draw = m.drawTrains; m.drawTrains = (list, ...more) => { window.onMap = list; draw(list, ...more); }; map = m; } }); });
+  await open(page);
+  await finished(page);
+  const [x, y] = await page.evaluate(() => { const t = onMap.find(t => t.color === 'YELLOW' && t.x > 60 && t.x < innerWidth - 70 && t.y > 80 && document.elementFromPoint(t.x, t.y).tagName === 'CANVAS' && !onMap.some(o => o !== t && Math.hypot(o.x - t.x, o.y - t.y) < 12)); return [t.x, t.y]; });
+  await page.mouse.click(x, y);
+  await expect(page.locator('#train')).toBeVisible();
+  await expect(page.locator('#trainSaid')).toHaveText(/^To .+, Yellow line, \d+ cars, /);
+  const same = await page.evaluate(async () => { const first = document.querySelector('#train header'); await new Promise(r => setTimeout(r, 4500)); return first === document.querySelector('#train header'); });
+  expect(same).toBe(true);
+});
+
+test('there is no less of the map to see with the panel folded', async ({ page }) => {
+  await open(page);
+  await page.click('#fit'); await finished(page);
+  const before = await zoom(page);
+  await page.click('#foldStop');
+  await page.click('#fit'); await finished(page);
+  expect(await zoom(page)).toBeGreaterThanOrEqual(before - 0.001);
 });
 
 test('the guide names buttons as they are on the map', async ({ page }) => {

@@ -85,7 +85,13 @@
       mine.append('Your next train: ', train(p.first.train), ' ', strong(p.first.here ? 'here now' : inMin(p.first.mid)));
       out.push(mine);
       if (p.best) out.push(option(p.best));
-      else out.push(el('p', p.first.here ? "It's here, so there is no time to ride back for it." : "There isn't a safe way to ride back and still catch it, so stay here.", { class: 'stay' }));
+      else {
+        // `plan` never suggests a train that is in the station already, but whoever can still board it may use it.
+        const now1 = p.ways.find(w => w.here && w.change);
+        out.push(el('p', p.first.here ? "It's here, so there is no time to ride back for it."
+          : now1 ? `You can only ride back on a train that's here now${now1.change.worst < 0 ? ', and the change is tight' : ''}. If you can't board it right away, stay here.`
+          : "There isn't a safe way to ride back and still catch it, so stay here.", { class: 'stay' }));
+      }
       const rest = p.ways.filter(w => w !== p.best);
       if (rest.length) {
         const box = el('div', null, { class: 'option' });

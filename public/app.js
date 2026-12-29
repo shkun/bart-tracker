@@ -197,7 +197,7 @@
     if (!live && tried && now > Date.UTC(model.lastDate.slice(0, 4), model.lastDate.slice(4, 6) - 1, +model.lastDate.slice(6) + 2)) text += '. The saved timetable has expired';
     if ($('statusText').textContent !== text) $('statusText').textContent = text;
     trainCard(list, now);
-    stationCard(now, live);
+    stationCard(now, live, n);
     $('side').classList.toggle('hasTrain', !!pick.train);
     $('side').classList.toggle('hasStation', !!pick.station);
   }
@@ -205,9 +205,10 @@
   const bubble = (color, end) => el('i', null, { class: 'dot ' + (end ? 'open' : 'solid'), 'data-c': color });
   const row = (what, when) => { const li = el('li'), a = el('span'); a.append(...what); li.append(a, el('span', when)); return li; };
 
+  let carded = '';
   function trainCard(list, now) {
     const box = $('train'), t = list.find(x => x.id === pick.train);
-    if (!t) { pick.train = null; box.hidden = true; return; }
+    if (!t) { pick.train = null; box.hidden = true; carded = $('trainSaid').textContent = ''; return; }
     const head = el('header'), close = el('button', '×', { id: 'close', 'aria-label': 'Close' }), h2 = el('h2'), ol = el('ol');
     close.onclick = () => { pick.train = null; panel(); };
     h2.append(bubble(t.color, t.stops[1] > t.stops[0]), 'To ' + (t.destName || label(t.dest)));
@@ -217,8 +218,16 @@
     const l = model.locate(t, now), mph = speed(t, now), name = i => label(S.lines[t.color][i]);
     head.append(h2, close, el('p', bits.join(', ')), el('p', l.stopped ? (l.a === l.b ? 'Arrived at ' : 'Stopped at ') + name(l.a) : `About ${mph} mph, ${name(l.a)} to ${name(l.b)}`, { class: 'speed' }));
     for (const s of model.ahead(t, now)) ol.append(row([label(s.station)], mins(s.due)));
+    // Screen readers hear which train it is, not its speed and minutes each time they change.
+    const said = `${h2.textContent}, ${bits.join(', ')}`;
+    if ($('trainSaid').textContent !== said) $('trainSaid').textContent = said;
+    box.hidden = false;
+    // Only redraw when something changed.
+    const next = el('div'); next.append(head, ol);
+    if (next.innerHTML === carded) return;
+    carded = next.innerHTML;
     const refocus = document.activeElement && document.activeElement.id === 'close';
-    box.replaceChildren(head, ol); box.hidden = false;
+    box.replaceChildren(head, ol);
     if (refocus) close.focus();
   }
 
@@ -231,7 +240,7 @@
     panel();
   }
 
-  function stationCard(now, live) {
+  function stationCard(now, live, running) {
     const id = pick.station;
     $('station').value = id || '';
     $('clear').hidden = !id;
@@ -239,6 +248,10 @@
     leave.draw(id, id && tab === 'leave', now, live);
     $('stopName').textContent = isFolded('stopFolded') && (ride.headline() || leave.headline() || (id && label(id))) || 'Station';
     $('hint').hidden = !!id;
+    // The line that says whether times are live is often out of view on a phone. No trains at night is not a fault.
+    const stale = id && tried && !live && running ? "BART's live times aren't coming in." + (tab === 'board' ? " These are from the timetable, so delays don't show." : '') : '';
+    if ($('stale').textContent !== stale) $('stale').textContent = stale;
+    $('stale').hidden = !stale;
     $('tabs').hidden = !id;
     for (const t in TABS) { const on = t === tab, b = $(TABS[t]); $(t).hidden = !id || !on; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
     if (!$('ride').hidden) view.draw(id, now, live);
@@ -282,10 +295,11 @@
   M.onClick((x, y) => {
     const t = nearest(x, y), s = !t && M.stationAt(x, y);
     pick.train = t ? t.id : null;
+    setTall(false); // whoever taps the map wants to see it
     if (s) { where(''); fold('stopFolded', false); return setStation(s); }
     panel();
     // On a phone the card opens over the lower part of the map. Keep what was tapped in view.
-    const top = $('side').getBoundingClientRect().top;
+    const top = Math.max($('side').getBoundingClientRect().top, innerHeight * (1 - HALF));
     if (t && innerWidth <= 700 && y > top - 30) M.map.panBy([0, y - top / 2]);
   });
   M.onHover((x, y) => !!(nearest(x, y) || M.stationAt(x, y)));
@@ -296,9 +310,50 @@
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (pick.train) { pick.train = null; panel(); } else setStation(null); } });
 
+  // ---- on a phone, the panel takes up to HALF of the screen, or nearly all of it once its bar is tapped or pulled up
+  const HALF = 0.46; // as in style.css and map.js
+  const side = $('side'), pull = $('pull');
+  let from = null, pulled = false; // where a finger took hold of the bar, and whether it moved
+  function setTall(on) {
+    side.classList.toggle('tall', on);
+    pull.setAttribute('aria-expanded', on);
+    pull.title = on ? 'Show less of the panel' : 'Show more of the panel';
+    pull.setAttribute('aria-label', pull.title);
+  }
+  setTall(false);
+  pull.onpointerdown = e => { from = { y: e.clientY, height: side.offsetHeight }; pulled = false; pull.setPointerCapture(e.pointerId); };
+  pull.onpointermove = e => {
+    if (!from) return;
+    const up = from.y - e.clientY;
+    if (!pulled && Math.abs(up) < 6) return;
+    pulled = true;
+    side.classList.add('pulling');
+    side.style.maxHeight = `min(${Math.max(120, from.height + up)}px, 100% - var(--top) - 72px)`;
+  };
+  const letGo = e => {
+    if (!from) return;
+    const up = from.y - e.clientY;
+    from = null;
+    side.classList.remove('pulling'); side.style.maxHeight = '';
+    if (pulled && e.type === 'pointerup' && Math.abs(up) > 30) setTall(up > 0);
+  };
+  pull.onpointerup = pull.onpointercancel = letGo;
+  pull.onclick = () => { if (!pulled) setTall(!side.classList.contains('tall')); pulled = false; };
+
   // Whether the whole panel fits, with nothing to scroll. style.css then keeps a swipe on it from moving the page.
-  const fits = new ResizeObserver(() => $('side').classList.toggle('fits', $('side').scrollHeight <= $('side').clientHeight + 1)); // 1 for rounding
+  const fits = new ResizeObserver(() => {
+    side.classList.toggle('fits', side.scrollHeight <= side.clientHeight + 1); // 1 for rounding
+    if (!from && side.classList.contains('tall') && side.scrollHeight <= innerHeight * HALF) setTall(false); // nothing more to show
+  });
   for (const e of [$('side'), ...$('side').children]) fits.observe(e);
+
+  // ---- credits: on a small screen they fold into a button after 5 seconds, or once the map is touched, as OpenStreetMap allows
+  function setCredit(open) { $('credit').classList.toggle('small', !open); $('creditOpen').setAttribute('aria-expanded', open); }
+  setCredit(true);
+  const folding = setTimeout(() => setCredit(false), 5e3);
+  $('creditOpen').onclick = () => { clearTimeout(folding); setCredit($('credit').classList.contains('small')); };
+  M.map.on('click', () => setCredit(false));
+  M.map.on('movestart', e => { if (e.originalEvent) setCredit(false); }); // by a finger, not by the page
 
   // ---- how it works
   const help = $('help');
