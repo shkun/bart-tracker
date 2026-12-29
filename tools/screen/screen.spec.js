@@ -18,6 +18,13 @@ const cutOff = (error, site) => error.replace('http: /', 'http://').startsWith(`
 const test = base.extend({
   // What the feed answers. A test can take a destination out, let minutes pass, give another answer, or turn the feed off.
   feed: async ({}, use) => use({ off: false, without: null, later: 0, drop: null, root: null, asked: [] }),
+  // Playwright runs many tests in one browser. On GitHub its WebKit then sometimes froze for half a minute and closed in
+  // the middle of a late test, a different one each time. So there each test gets a new one.
+  context: async ({ context, playwright, browserName }, use) => {
+    if (browserName !== 'webkit') return use(context);
+    const browser = await playwright.webkit.launch();
+    try { await use(await browser.newContext()); } finally { await browser.close(); }
+  },
   page: async ({ page, feed, baseURL }, use) => {
     const errors = [], outside = [];
     page.on('pageerror', e => { if (!cutOff(String(e), baseURL)) errors.push(String(e)); });
