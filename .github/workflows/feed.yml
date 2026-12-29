@@ -43,9 +43,16 @@ jobs:
   tests:
     needs: compare
     if: needs.compare.outputs.update
-    uses: ./.github/workflows/tests.yml
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only the tests of what the feed runs. The ones in a browser look at the page, which isn't part of the feed, and
+    # they run on every pull request and before the map is published.
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm test
   deploy:
     needs: tests
     runs-on: ubuntu-latest

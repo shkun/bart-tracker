@@ -266,9 +266,9 @@ The script is safe to run again. Other things you may need:
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| `tests.yml`, "Tests" | On every pull request, and before publishing | Runs all three test suites |
+| `tests.yml`, "Tests" | On every pull request, and before publishing the map | Runs all three test suites |
 | `pages.yml`, "Publish the map" | When `public/` or the workflow itself changes on `main`, or by hand | Runs the tests, then publishes `public/` to GitHub Pages |
-| `feed.yml`, "Update the feed" | When `service/` or a rule or timetable file the feed uses changes on `main`, or by hand | Compares versions, runs the tests, then updates the feed on Cloud Run |
+| `feed.yml`, "Update the feed" | When `service/` or a rule or timetable file the feed uses changes on `main`, or by hand | Compares versions, runs `npm test`, then updates the feed on Cloud Run |
 | `timetable.yml`, "Check BART's timetable" | Mondays at 9:23 AM Pacific, or by hand | Updates the timetable |
 
 `feed.yml` needs the repository secrets `GCP_PROJECT_ID` and `GCP_PROJECT_NUMBER`. They aren't keys, but this repository's logs are public. Without them it gives a warning and does nothing. The others use only the token GitHub gives each run. In Settings, under Pages, Source must be "GitHub Actions".
