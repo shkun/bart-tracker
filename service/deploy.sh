@@ -56,7 +56,7 @@ if [ -z "$CHANNEL" ] || [ "${2:-}" = --new-email ]; then
   fi
 fi
 
-echo "5/7 Setting up Time to leave messages: a key to send them with, and a queue where they wait"
+echo "5/7 Setting up messages for reminders: a key to send them with, and a queue where they wait"
 g secrets describe bart-push-key >/dev/null 2>&1 || g secrets create bart-push-key --replication-policy=automatic
 # Made once and kept: with another key, phones would have to sign up again.
 if [ -z "$(g secrets versions list bart-push-key --filter=state=ENABLED --format='value(name)')" ]; then
@@ -74,7 +74,7 @@ SOURCE=$(mktemp -d)
 trap 'rm -rf "$SOURCE"' EXIT
 mkdir "$SOURCE/map"
 cp package.json index.js reminders.js push.js tasks.js "$SOURCE"
-cp ../public/{schedule,trains,rideback,leave}.js "$SOURCE/map"
+cp ../public/{schedule,trains,rideback,leave,getoff}.js "$SOURCE/map"
 
 echo "6/7 Building and starting the feed (a few minutes the first time)"
 # One copy at most: that is what keeps it to one request to BART every 20 seconds, and caps the cost.

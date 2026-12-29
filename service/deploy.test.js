@@ -61,7 +61,7 @@ test('it sets up the messages: a key of their own, a queue, and the files they n
   assert.match(r.log, /tasks queues create bart-reminders --location=us-west1/);
   assert.match(r.log, /queues add-iam-policy-binding bart-reminders .*bart-feed-run@.*cloudtasks\.enqueuer/);
   assert.match(r.log, /run deploy .*PUSH_KEY=bart-push-key:latest .*TASKS_QUEUE=projects\/p\/locations\/us-west1\/queues\/bart-reminders/);
-  assert.deepEqual(r.source.trim().split('\n'), ['./index.js', './map/leave.js', './map/rideback.js', './map/schedule.js', './map/trains.js', './package.json', './push.js', './reminders.js', './tasks.js']);
+  assert.deepEqual(r.source.trim().split('\n'), ['./index.js', './map/getoff.js', './map/leave.js', './map/rideback.js', './map/schedule.js', './map/trains.js', './package.json', './push.js', './reminders.js', './tasks.js']);
   assert.doesNotMatch(r.log + r.stdout, /PRIVATE KEY/);
   const again = run([], '');
   assert.equal(again.pushkey, r.pushkey);

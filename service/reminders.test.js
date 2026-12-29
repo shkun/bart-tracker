@@ -1,4 +1,4 @@
-// Time to leave messages, with stand-ins for BART, Google Cloud Tasks and a phone's push service.
+// The messages of both reminders, with stand-ins for BART, Google Cloud Tasks and a phone's push service.
 const test = require('node:test');
 const assert = require('node:assert');
 const c = require('node:crypto');
@@ -61,7 +61,9 @@ async function start(t, minutes) {
   const bartAt = await listen(t, (q, r) => {
     bart.asked++;
     if (bart.off) { r.statusCode = 500; return r.end(); }
-    r.end(JSON.stringify({ root: { station: [{ abbr: 'EMBR', etd: [{ destination: 'Dublin/Pleasanton', abbreviation: 'DUBL', estimate: bart.minutes.map(m => ({ minutes: String(m), color: 'BLUE', length: '6', delay: '0', platform: '2' })) }] }] } }));
+    const etd = (abbreviation, minutes) => ({ destination: { DUBL: 'Dublin/Pleasanton', DALY: 'Daly City' }[abbreviation], abbreviation, estimate: minutes.map(m => ({ minutes: String(m), color: 'BLUE', length: '6', delay: '0', platform: '2' })) });
+    const stations = bart.stations || { EMBR: { DUBL: bart.minutes } };
+    r.end(JSON.stringify({ root: { station: Object.entries(stations).map(([abbr, to]) => ({ abbr, etd: Object.entries(to).map(([d, m]) => etd(d, m)) })) } }));
   });
   const phoneAt = await listen(t, (q, r, body) => { if (w.status < 300) w.phone.take(q.headers, body, phoneAt); r.statusCode = w.status; r.end(); });
   const google = await listen(t, (q, r, body) => {
@@ -184,4 +186,63 @@ test('refuses made-up tasks, other websites and odd reminders', async t => {
   assert.equal(r.status, 204);
   assert.equal(r.headers.get('access-control-allow-origin'), SITE);
   assert.match(r.headers.get('access-control-allow-methods'), /DELETE/);
+});
+
+// Riding back from Embarcadero towards Daly City, to change at Powell St for Dublin. The Daly City train leaves in `t` minutes.
+const boards = (t, home) => ({ EMBR: { DALY: [t].filter(m => m > 0), DUBL: [home + 4] }, MONT: { DALY: [t + 2], DUBL: [home + 2] }, POWL: { DALY: [t + 4], DUBL: [home] } });
+const ride = (w, t, home, more) => {
+  const now = Date.now(), at = m => [now + (m - 1) * MIN, now + m * MIN], { sub } = w.reminder(1, 1);
+  return { sub, kind: 'ride', station: 'EMBR', off: 'POWL', said: 'POWL', back: { key: 'BLUE+DALY', color: 'BLUE', end: 1, dest: 'DALY', destName: 'x' }, train: { key: 'BLUE-DUBL', color: 'BLUE', end: 0, dest: 'DUBL' }, board: at(t), near: at(t + 2), at: at(t + 4), on: at(home), safe: true, cross: false, risk: false, ...more };
+};
+
+test('Ride back: looks every minute, and says nothing while all is well', async t => {
+  const w = await start(t, []);
+  assert.equal((await w.add(ride(w, 10, 20))).status, 201);
+  assert.ok(Math.abs(w.inMin() - 1) < 0.1, String(w.inMin())); // and then every minute
+  assert.equal(w.bart.asked, 0);
+  w.bart.stations = boards(10, 20);
+  assert.equal((await w.run()).done, 'later');
+  assert.equal(w.phone.got.length, 0);
+});
+
+test('Ride back: says where to get off one stop before, once', async t => {
+  const w = await start(t, []);
+  await w.add(ride(w, 0.5, 10));
+  assert.ok(w.inMin() < 1.6);
+  w.bart.stations = boards(-1, 8);
+  assert.equal((await w.run()).done, 'off');
+  assert.deepEqual(w.phone.got, [{ title: 'Get off at Powell Street', body: "It's the stop after Montgomery Street. Your Dublin / Pleasanton train gets there about 5 min after you.", tag: 'ride' }]);
+  assert.equal(w.queue.size, 0);
+});
+
+test('Ride back: tells about a change of plan, and then goes on to the last message', async t => {
+  const w = await start(t, []);
+  await w.add(ride(w, 5, 12));
+  w.bart.stations = boards(5, 9); // both at Powell at the same time
+  assert.equal((await w.run()).done, 'change');
+  assert.equal(w.phone.got[0].title, 'Change of plan: get off at Montgomery Street');
+  assert.match(w.phone.got[0].body, /^Powell Street is too tight now\. Your Dublin.* train gets there about 4 min after you\./);
+  assert.equal(w.queue.size, 1);
+  const job = JSON.parse(JSON.parse(Buffer.from([...w.queue.values()][0].httpRequest.body, 'base64')).text);
+  assert.deepEqual([job.r.off, job.r.said, job.r.sent, job.r.backId], ['MONT', 'MONT', 1, undefined]);
+  assert.equal((await w.run()).done, 'later'); // not again
+  assert.equal(w.phone.got.length, 1);
+});
+
+test('Ride back: still tells you from the last times when BART is down', async t => {
+  const w = await start(t, []);
+  w.bart.off = true;
+  await w.add(ride(w, 0.5, 10, { near: [Date.now() - MIN, Date.now()] }));
+  assert.equal((await w.run()).done, 'off');
+  assert.match(w.phone.got[0].body, /live times are unavailable/);
+});
+
+test('Ride back: refuses odd reminders, and cancels', async t => {
+  const w = await start(t, []), fine = ride(w, 10, 20);
+  for (const odd of [{ off: 'NOPE' }, { off: '__proto__' }, { off: 'EMBR' }, { off: 'WOAK' }, { off: 'BALB', back: fine.train }, { back: null }, { train: { ...fine.train, key: 'x' } }, { train: fine.back }, { board: null }, { at: [1, 2] }, { at: [2, 1] }, { on: ['a', 'b'] }, { near: [1] }, { on: [Date.now() + 9e7, Date.now() + 9e7] }, { kind: 'other' }])
+    assert.equal((await w.add({ ...fine, ...odd })).status, 400, JSON.stringify(odd));
+  assert.equal(w.queue.size, 0);
+  const { id } = await (await w.add(fine)).json();
+  await w.ask('/reminders/' + id, { method: 'DELETE' });
+  assert.equal(w.queue.size, 0);
 });

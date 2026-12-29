@@ -20,7 +20,7 @@ It prints the address to open on the phone. If the computer asks whether Node ma
 
 ## Tests
 
-- `npm test` checks the train positions, Ride back, Time to leave, the feed and the script that sets it up. It needs nothing installed.
+- `npm test` checks the train positions, Ride back and its reminder, Time to leave, the feed and the script that sets it up. It needs nothing installed.
 - `npm run test:timetable` checks the timetable update. It needs Python 3.9 or later.
 - `npm run test:screen` opens the map in a browser and checks what people see and tap, with recorded departures. The first time, run `npm install` and `npx playwright install chromium`.
 
@@ -45,6 +45,8 @@ If your train home is a few minutes away, you can ride the other way first and b
 You still catch the same train home, so you get home at the same time. If no station is safe, it tells you to stay where you are.
 
 "Safe" means that even if the train out comes as late as BART's whole minutes allow, and your train home as early, you have at least 1 minute to change. "Tight" means that it only works on average. Where the two directions use different platforms, or where that isn't known, the map asks for 2 minutes.
+
+Press "Remind me" as you board, and a message one stop before tells you where to get off. If the change gets too tight on the way, a message gives you a nearer station. There are two messages at most, and the reminder goes away when your train home has left. The map assumes that you boarded the train you picked. The messages arrive the same way as for Time to leave, below.
 
 The `start-this-ride` branch keeps the version from December 27, 2026, which could also follow a ride as you took it and say when to get off.
 
@@ -79,8 +81,11 @@ In Safari on an iPhone, open the public map, tap Share, then "Add to Home Screen
 - `public/trains.js`: works out train positions
 - `public/rideback.js`: works out how far you can ride back
 - `public/rideview.js`: shows that
+- `public/getoff.js`: works out when to tell you to get off, and follows both trains
+- `public/getoffview.js`: shows that reminder
 - `public/leave.js`: works out when to leave for a train
 - `public/leaveview.js`: shows that, and the reminder
+- `public/messages.js`: shows a reminder's message on the page
 - `public/pushes.js`: asks the feed to send the messages when the map is closed
 - `public/sw.js`: shows them
 - `public/map.js`: draws the map, lines, stations and trains

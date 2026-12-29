@@ -17,7 +17,7 @@
   let hidden = new Set(), trains = [], boards = null, liveAt = 0, tried = false;
   const pick = { train: null, station: null };
   const TABS = { board: 'tabBoard', ride: 'tabRide', leave: 'tabLeave' }; // the station card's sections and their buttons
-  let tab = 'board', view, leave; // the open one, and what shows Ride back and Time to leave
+  let tab = 'board', view, ride, leave; // the open one, and what shows Ride back, its reminder and Time to leave
   try { const t = localStorage.getItem('tab'); if (t in TABS) tab = t; } catch { /* no storage */ }
   let shown = [];
   try { hidden = new Set(JSON.parse(localStorage.getItem('hiddenLines')) || []); } catch { /* no storage */ }
@@ -44,7 +44,7 @@
       }
       boards = model.parseEtd(j);
       R.update(boards, t);
-      leave.update(t);
+      leave.update(t); ride.update(t);
       const was = isLive() ? trains.filter(x => x.source === 'live') : [];
       liveAt = t;
       trains = model.merge(was, model.fromBoards(boards, t), now);
@@ -235,8 +235,9 @@
     const id = pick.station;
     $('station').value = id || '';
     $('clear').hidden = !id;
+    ride.draw(now, live);
     leave.draw(id, id && tab === 'leave', now, live);
-    $('stopName').textContent = isFolded('stopFolded') && (leave.headline() || (id && label(id))) || 'Station';
+    $('stopName').textContent = isFolded('stopFolded') && (ride.headline() || leave.headline() || (id && label(id))) || 'Station';
     $('hint').hidden = !!id;
     $('tabs').hidden = !id;
     for (const t in TABS) { const on = t === tab, b = $(TABS[t]); $(t).hidden = !id || !on; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
@@ -306,15 +307,17 @@
   help.onclick = e => { if (e.target === help) help.close(); }; // outside the text
   help.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); }; // closes the guide, and leaves the station alone
 
-  view = window.RideView.create(S, R, { el, bubble, label, NAMES, ENDS });
-  leave = window.LeaveView.create(S, model, R, { el, bubble, label, clock, base: FEED.replace(/etd$/, '') });
-  view.onChange(panel); leave.onChange(panel);
+  const tools = { el, bubble, label, clock, NAMES, ENDS, base: FEED.replace(/etd$/, ''), messages: window.Messages.create() };
+  leave = window.LeaveView.create(S, model, R, tools);
+  ride = window.GetOffView.create(S, model, R, { ...tools, arrived: leave.arrived });
+  view = window.RideView.create(S, R, { ...tools, reminder: ride });
+  view.onChange(panel); leave.onChange(panel); ride.onChange(panel);
   panel();
   if (pick.station) M.goTo(pick.station, { animate: false });
   else if (isFolded('linesFolded')) M.fit({ animate: false }); // there is more room for the map
   requestAnimationFrame(frame);
-  // A page nobody is looking at doesn't ask, unless it has to say when to leave.
-  poll(); setInterval(() => { if (!document.hidden || leave.waiting()) poll(); }, POLL);
+  // A page nobody is looking at doesn't ask, unless a reminder is waiting.
+  poll(); setInterval(() => { if (!document.hidden || leave.waiting() || ride.waiting()) poll(); }, POLL);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
   setInterval(panel, 2000);
 })();

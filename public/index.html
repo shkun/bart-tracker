@@ -27,7 +27,8 @@
   <button id="clear" aria-label="Clear the station" hidden>×</button></div>
   <p id="where" role="status" hidden></p>
   <p id="hint">See its departures, how far you can ride back and still catch your train home, or when to leave for your train. <button id="helpLink" type="button">How it works</button></p>
-  <div id="reminder" hidden></div>
+  <div id="rideReminder" class="reminder" hidden></div>
+  <div id="reminder" class="reminder" hidden></div>
   <div id="tabs" role="tablist" hidden>
     <button role="tab" id="tabBoard" aria-controls="board">Departures</button>
     <button role="tab" id="tabRide" aria-controls="ride">Ride back</button>
@@ -108,7 +109,9 @@
         <div><dt><span class="chip safe">Safe</span></dt><dd>You have at least 1 minute to change, even with BART's times rounded to whole minutes. It's 2 minutes where you may have to change platforms.</dd></div>
         <div><dt><span class="chip tight">Tight</span></dt><dd>It should work, but you could miss your train.</dd></div>
       </dl>
-      <p>Trains can speed up or fall behind, so check again before you get off.</p>
+      <p>Press <b class="ui">Remind me</b> as you board, and you can put your phone away. One stop before you get off, a message says where, and how long after you your train home comes. If trains speed up or fall behind and that change gets too tight, a message gives you a nearer station instead. There are never more than two messages.</p>
+      <p>The map can't tell which train you're on, so it counts on you boarding the one you chose. If you get off at the very next stop, the message comes as you board. Messages can be late or not arrive without a signal, so listen for your stop too.</p>
+      <p>To get the messages with the map closed, allow notifications when your browser asks. On an iPhone, <a href="#keepIt">add the map to your Home Screen</a> first. The reminder goes away when your train home has left the station where you change.</p>
     </section>
     <section>
       <h3>Know when to leave</h3>
@@ -135,7 +138,7 @@
     <section>
       <h3>Your location and choices</h3>
       <p>Your location is used only on your device, to find the nearest station. Your station, line home, walking time, reminder and other choices are saved on your device too. There is no sign-in and no visitor tracking.</p>
-      <p>For a reminder that reaches you with the map closed, the map's own server holds that trip, your walking time and an anonymous address that your browser makes for messages. They are deleted after the last message, when the train has left or when you cancel.</p>
+      <p>For a reminder that reaches you with the map closed, the map's own server holds that trip, your walking time if you gave one, and an anonymous address that your browser makes for messages. They are deleted after the last message, when the train has left or when you cancel.</p>
     </section>
     <section>
       <h3 id="keepIt">Keep it on your phone</h3>
@@ -151,8 +154,11 @@
 <script src="trains.js"></script>
 <script src="rideback.js"></script>
 <script src="rideview.js"></script>
+<script src="getoff.js"></script>
 <script src="leave.js"></script>
+<script src="messages.js"></script>
 <script src="pushes.js"></script>
+<script src="getoffview.js"></script>
 <script src="leaveview.js"></script>
 <script src="map.js"></script>
 <script src="config.js"></script>
